@@ -1,6 +1,6 @@
 # Godot Riverforge
 
-A Rust GDExtension for turning Godot 4.8 curves into variable-width river and lava meshes. Attach a material to the mesh to control its appearance. The demo uses an animated current to show how the UVs follow a bend.
+A Rust GDExtension for turning Godot 4.8 curves into variable-width river and lava meshes. Press **Space** in the demo to switch between flowing water and molten lava over the same riverbed. Launch with `godot -- --lava` to start with lava.
 
 ## Build and run
 
@@ -25,14 +25,63 @@ path.add_point(Vector3.ZERO)
 path.add_point(Vector3(0, 0, -12))
 river.curve = path
 river.half_widths = PackedFloat32Array([2.0, 3.0])
+var surface := ShaderMaterial.new()
+surface.shader = preload("res://addons/riverforge/water.gdshader")
+river.river_material = surface
 add_child(river)
 ```
 
-Each width is the distance from the centerline to one bank, in local units. This example widens from four to six units. The U coordinate crosses the river and V increases downstream. Use `material_override` to supply a shader. For a loop set `path.closed = true` or repeat both the first point and its width at the end. Generated meshes rebuild on mount and are excluded from saved scenes.
+Each width is the distance from the centerline to one bank, in local units. This example widens from four to six units. The U coordinate crosses the river and V increases downstream. Use `river_material` for automatic shader parameters. An inherited `material_override` takes priority and bypasses these bindings. For a loop set `path.closed = true` or repeat both the first point and its width at the end. Generated meshes rebuild on mount and are excluded from saved scenes.
 
 Author the curve in code or assign a Curve3D resource in the inspector. The node has no Path3D editing gizmo. Keep widths smaller than the local bend radius to prevent the banks overlapping. Increase length divisions to capture narrow width changes. Vertical drops and abrupt reversals are unsupported. Only call the native builder on the main thread.
 
-The first milestone covers mesh generation and initialization during scene loading. Existing Waterways scenes still use Waterways. Automatic migration, flow simulation and ray-traced transmission are outside this build.
+## Materials and flow maps
+
+The bundled Forward+ shaders live in `addons/riverforge`. Water samples the visible bottom through the screen and depth buffers. Lava writes opaque depth. Both use animated UVs. This is a visual effect without fluid simulation or ray-traced transmission.
+
+Riverforge makes a local copy of the material on each mesh rebuild. Set custom parameters on the template before assignment. After editing a template in place, call `river.request_rebuild()` to refresh the copy. Shared textures stay shared.
+
+To use an existing padded flow atlas, assign `river.flow_map` and set `river.baked_steps` to the step count used at bake time. Zero uses the current mesh's automatic count. Keep the original path orientation and width profile. A changed curve may need a new bake. No atlas is required for the procedural current.
+
+| Shader input | Meaning |
+| --- | --- |
+| `i_curve_steps` | Number of steps along the ribbon |
+| `i_valid_flowmap` | True when a flow texture is assigned |
+| `i_flowmap` | Flow direction in red and green, with 0.5 neutral and positive green downstream |
+| `i_uv2_sides` | Number of cells per side, rounded up from the square root of the step count |
+
+UV2 tiles fill each column before the next. The shader accounts for a one-cell border on all sides. Seam vertices are duplicated only for mapped ribbons. The tangent follows increasing U and the binormal follows decreasing V, matching Godot PlaneMesh. Existing Waterways scenes still use their original nodes. Scene conversion and map baking are separate work.
+
+## Circular pools, moats and connected flows
+
+Press **B** in the demo to switch between the river and a connected moat. **Space** changes the material in either view. Start directly in the molten example with `godot -- --basin --lava`.
+
+```gdscript
+var moat := RiverforgeBasin.new()
+moat.inner_radius = 3.5
+moat.outer_radius = 7.0
+moat.channels = PackedVector3Array([
+    Vector3(224, 1.4, -20), # Feeder
+    Vector3(54, 1.2, 20),   # Outlet
+])
+add_child(moat)
+```
+
+Set `inner_radius` to zero for a full pond. Each channel specifies heading in degrees from local +X toward +Z, half-width and signed length. Negative lengths flow into the basin and positive lengths flow out. Reverse `circulation` to reverse the current around the island. Assign the entire channels array after editing it in code, or call `rebuild()`.
+
+### Connect in the editor
+
+Enable **Riverforge** under Project Settings ? Plugins (enabled in this demo), add a **RiverforgeBasin** and select it in the 3D view.
+
+- **Add inlet** or **Add outlet** starts placement. Click beyond the bank to set the end. Adjust heading, half-width and length in the inspector. **Reverse** swaps the flow direction. Right-click or Escape cancels placement.
+- For an existing open RiverforgeRiver, choose the visible river in the dropdown and press **Connect river**. Use the same elevation as the basin. Riverforge trims the near end, takes its width and direction, and joins the sampled path to the rim with shared vertices. The basin material covers the entire surface.
+- Connecting hides the original node and stores a snapshot. **Disconnect** restores the source. Disconnect before changing the source path or moving either node, then reconnect. Undo and redo work in the editor.
+
+Up to 32 connections can share one flat mesh. Mouths must have separate banks. Avoid crossing the channels further downstream. Sloping joins, river-to-river intersections and changing water levels are unsupported.
+
+Rust calculates a steady potential flow across the basin from the signed widths and headings. It splits around the island and recombines toward outlets. Circulation adds an optional spin. Unmatched inflow or outflow is distributed over the basin without changing its level. The shaders advect surface detail using the interpolated velocity.
+
+The default is water. Assign a ShaderMaterial using `lava.gdshader` to `basin_material` for lava. Custom basin shaders use planar UVs, `UV2` for signed local XZ velocity including speed, and `COLOR.b` for distance from the bank (zero at the edge). The U axis is scaled by 0.5, so halve the X current for UV advection. The bundled shaders select this layout with `i_basin`. Existing ribbon shaders need this adaptation to follow joined currents.
 
 ## Tests
 
@@ -43,5 +92,7 @@ cargo test --locked
 godot --headless --import
 godot --headless --script res://tests/river.gd
 ```
+
+With a graphical display and Forward+, run `godot --script res://tests/surfaces.gd` to check shallow-water transmission and lava opacity with MSAA disabled and at 4×.
 
 Released under the [MIT license](LICENSE).

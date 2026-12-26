@@ -30,6 +30,9 @@ func _run_all_tests() -> void:
 		_finish()
 		return
 
+	await _run_case("connected_ribbon", _test_connected_ribbon)
+	await _run_case("joined_basin", _test_basin)
+	await _run_case("flow_atlas_and_materials", _test_flow_atlas)
 	await _run_case("mounted_scene_and_closed_curve", _test_mounted_loop)
 	await _run_case("pre_ready_no_generation", _test_pre_ready_no_generation)
 	await _run_case("late_assignment_and_coalescing", _test_late_assignment_and_coalescing)
@@ -734,3 +737,144 @@ func _test_mounted_loop() -> void:
 		_expect_approx(verts[0].distance_to(verts[stride - 1]), 2.0, 0.01, ctx, "first width")
 	_cleanup_node(copy)
 	_cleanup_node(river)
+
+
+func _test_flow_atlas() -> void:
+	var ctx := "flow_atlas_and_materials"
+	var template := ShaderMaterial.new()
+	template.shader = load("res://addons/riverforge/water.gdshader")
+	template.set_shader_parameter("i_curve_steps", 99.0)
+	var texture := ImageTexture.create_from_image(Image.create(8, 8, false, Image.FORMAT_RGBA8))
+	var path := Curve3D.new()
+	path.add_point(Vector3.ZERO)
+	path.add_point(Vector3.FORWARD * 12.0)
+	var river := RiverType.new()
+	river.curve = path
+	river.half_widths = PackedFloat32Array([2.0, 2.0])
+	river.river_material = template
+	river.flow_map = texture
+	river.baked_steps = 5
+	river.width_divisions = 2
+	river.length_divisions = 3
+	root.add_child(river)
+	var other := RiverType.new()
+	other.curve = path
+	other.half_widths = river.half_widths
+	other.river_material = template
+	root.add_child(other)
+	if not _expect(river.mesh != null and other.mesh != null, ctx, "native builders returned meshes"):
+		_cleanup_node(river)
+		_cleanup_node(other)
+		return
+	var local := river.mesh.surface_get_material(0) as ShaderMaterial
+	var plain := other.mesh.surface_get_material(0) as ShaderMaterial
+	_expect(local != plain and template != local, ctx, "shared material was reused")
+	_expect(template.get_shader_parameter("i_curve_steps") == 99.0, ctx, "template was mutated")
+	_expect(local.get_shader_parameter("i_curve_steps") == 5.0, ctx, "baked steps ignored")
+	_expect(plain.get_shader_parameter("i_curve_steps") == 6.0, ctx, "automatic step count changed")
+	_expect(local.get_shader_parameter("i_uv2_sides") == 3, ctx, "atlas side")
+	_expect(local.get_shader_parameter("i_flowmap") == texture, ctx, "missing flow map")
+	_expect(local.get_shader_parameter("i_valid_flowmap") == true, ctx, "map disabled")
+	_expect(plain.get_shader_parameter("i_valid_flowmap") == false, ctx, "unmapped river uses atlas")
+	for surface: Mesh in [other.mesh, river.mesh]:
+		var arrays := surface.surface_get_arrays(0)
+		var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+		_expect(tangents.size() == surface.surface_get_array_len(0) * 4, ctx, "missing tangent frame")
+		if tangents.size() >= 4:
+			var tangent := Vector3(tangents[0], tangents[1], tangents[2])
+			_expect(tangent.dot(Vector3.LEFT) > 0.99, ctx, "tangent must follow increasing U")
+			_expect((Vector3.UP.cross(tangent) * tangents[3]).dot(Vector3.BACK) > 0.99, ctx, "binormal must match PlaneMesh")
+	var data := river.mesh.surface_get_arrays(0)
+	var atlas: PackedVector2Array = data[Mesh.ARRAY_TEX_UV2]
+	var uv: PackedVector2Array = data[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = data[Mesh.ARRAY_INDEX]
+	_expect(indices.size() == 5 * 3 * 2 * 6, ctx, "unexpected triangle count")
+	for i in range(0, indices.size(), 3):
+		var step := floori((uv[indices[i]].y + uv[indices[i+1]].y + uv[indices[i+2]].y) / 3.0)
+		var cell := Vector2(floori(float(step) / 3.0), step % 3)
+		for j in 3:
+			var idx := indices[i+j]
+			var expected := (cell + Vector2(uv[idx].x, uv[idx].y - step)) / 3.0
+			_expect(atlas[idx].distance_to(expected) < 0.001, ctx, "triangle crosses flow tiles")
+	river.flow_map = null
+	await process_frame
+	_expect(river.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] == null, ctx, "stale atlas")
+	_expect(river.mesh.surface_get_material(0).get_shader_parameter("i_valid_flowmap") == false, ctx, "stale material")
+	_cleanup_node(other)
+	_cleanup_node(river)
+
+func _test_basin() -> void:
+	const CASE := "joined_basin"
+	var basin := preload("res://addons/riverforge/basin.gd").new()
+	basin.channels = PackedVector3Array([Vector3(0, 2, -8), Vector3(90, 1, 6)])
+	var template := ShaderMaterial.new()
+	template.shader = preload("res://addons/riverforge/lava.gdshader")
+	basin.basin_material = template
+	_expect(basin.mesh == null, CASE, "Generated before mount")
+	root.add_child(basin)
+	if not _expect(basin.mesh != null, CASE, "Missing basin mesh"):
+		basin.free()
+		return
+	var surface := basin.mesh.surface_get_material(0) as ShaderMaterial
+	_expect(surface != template and surface.get_shader_parameter("i_basin") == true, CASE, "Missing private basin material")
+	var arrays := basin.mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var inlet := false
+	var outlet := false
+	var min_radius := INF
+	for i in points.size():
+		min_radius = minf(min_radius, points[i].length())
+		if points[i].is_equal_approx(Vector3(18, 0, 0)):
+			inlet = colors[i].r < 0.01
+		if points[i].is_equal_approx(Vector3(0, 0, 16)):
+			outlet = colors[i].g > 0.99
+	_expect(inlet and outlet, CASE, "Incorrect channel direction or extent")
+	_expect_approx(min_radius, 5, 0.001, CASE, "Island radius")
+	basin.inner_radius = 0
+	await process_frame
+	_expect(basin.mesh.get_faces().has(Vector3.ZERO), CASE, "Disk center missing")
+	basin.free()
+
+func _test_connected_ribbon() -> void:
+	const CASE := "connected_ribbon"
+	var basin := preload("res://addons/riverforge/basin.gd").new()
+	var river := RiverType.new()
+	river.curve = Curve3D.new()
+	river.curve.add_point(Vector3(0, 0, 0))
+	river.curve.add_point(Vector3(6, 0, 1))
+	river.curve.add_point(Vector3(16, 0, 1))
+	river.position = Vector3(-24, 0, 0)
+	river.half_widths = PackedFloat32Array([1.4, 1.2, 1.0])
+	root.add_child(river)
+	root.add_child(basin)
+	var link := basin.snapshot_river(river)
+	if _expect(not link.is_empty(), CASE, "Failed to derive mouth from transformed river"):
+		var port: Vector3 = link.port
+		_expect(port.z < 0, CASE, "Wrong end selected")
+		basin.connections = [link]
+		await process_frame
+		if _expect(basin.mesh != null, CASE, "Missing joined mesh"):
+			var data := basin.mesh.surface_get_arrays(0)
+			var points: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+			var velocity: PackedVector2Array = data[Mesh.ARRAY_TEX_UV2]
+			var indices: PackedInt32Array = data[Mesh.ARRAY_INDEX]
+			var seam := {}
+			for offset in range(0, indices.size(), 3):
+				for j in 3:
+					var u := indices[offset + j]
+					var v := indices[offset + (j + 1) % 3]
+					if absf(points[u].length() - 10) > 0.001 or absf(points[v].length() - 10) > 0.001:
+						continue
+					if absf(wrapf(atan2(points[u].z, points[u].x) - deg_to_rad(port.x), -PI, PI)) > asin(port.y / 10.0) + 0.00001:
+						continue
+					var key := Vector2i(mini(u, v), maxi(u, v))
+					seam[key] = int(seam.get(key, 0)) + 1
+			_expect(seam.values().count(2) == 12, CASE, "Expected 12 welded edges across curved river mouth")
+			_expect(velocity[-7].x > 0.9, CASE, "Incoming current should follow the river")
+			_expect(basin.mesh.get_aabb().position.x < -23.9, CASE, "Lost the far end")
+			_expect(basin.mesh.get_surface_count() == 1, CASE, "Separate surfaces at join")
+	river.position.y = 1
+	_expect(basin.snapshot_river(river).is_empty(), CASE, "Accepted mismatched elevations")
+	river.free()
+	basin.free()

@@ -54,6 +54,30 @@ static var _warned_missing_builder: bool = false
 		width_divisions = value
 		_mark_dirty()
 
+## A template copied to the generated mesh. material_override still takes priority.
+@export var river_material: ShaderMaterial:
+	set(value):
+		if river_material == value:
+			return
+		river_material = value
+		_mark_dirty()
+
+## Optional padded UV2 flow atlas. Leave empty for a continuous indexed ribbon.
+@export var flow_map: Texture2D:
+	set(value):
+		if flow_map == value:
+			return
+		flow_map = value
+		_mark_dirty()
+
+## Step count used when baking the map. Zero derives it from the current curve.
+@export_range(0, 65535) var baked_steps: int = 0:
+	set(value):
+		if baked_steps == value:
+			return
+		baked_steps = value
+		_mark_dirty()
+
 var _connected_curve: Curve3D = null
 var _builder: RefCounted = null
 var _ready_called: bool = false
@@ -277,6 +301,17 @@ func _build_river_mesh() -> ArrayMesh:
 	if not is_finite(rounded_steps):
 		return null
 
+	if flow_map != null:
+		# Each tile needs both end rows, including copies at UV2 seams.
+		max_steps_for_budget = mini(max_steps_for_budget, floori(
+			float(MAX_VERTICES) / float(verts_per_row * (effective_length_divisions + 1))
+		))
+		if baked_steps < 0 or baked_steps > max_steps_for_budget:
+			_problem = "The baked atlas exceeds the mesh budget. Reduce subdivisions or rebake."
+			return null
+		if baked_steps > 0:
+			rounded_steps = float(baked_steps)
+
 	var steps_int: int = int(clampf(maxf(1.0, rounded_steps), 1.0, float(max_steps_for_budget)))
 	var rows: int = steps_int * effective_length_divisions + 1
 	if rows < 2 or rows > max_rows_for_budget:
@@ -334,14 +369,26 @@ func _build_river_mesh() -> ArrayMesh:
 		_problem = "Install the Riverforge native library for this platform."
 		return null
 
+	var method := BUILD_MESH_METHOD if flow_map == null else &"build_flow_mesh"
+	if not builder.has_method(method):
+		_problem = "Update the Riverforge native library to use flow maps."
+		return null
 	var built: Variant = builder.call(
-		BUILD_MESH_METHOD,
+		method,
 		sampled_points,
 		sampled_widths,
 		effective_width_divisions,
 		float(steps_int)
 	)
 	if built is ArrayMesh:
+		if river_material != null:
+			var local := river_material.duplicate() as ShaderMaterial
+			local.set_shader_parameter(&"i_curve_steps", float(steps_int))
+			local.set_shader_parameter(&"i_uv2_sides", ceili(sqrt(float(steps_int))))
+			local.set_shader_parameter(&"i_valid_flowmap", flow_map != null)
+			if flow_map != null:
+				local.set_shader_parameter(&"i_flowmap", flow_map)
+			built.surface_set_material(0, local)
 		return built as ArrayMesh
 	return null
 

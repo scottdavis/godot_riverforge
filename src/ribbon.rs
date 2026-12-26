@@ -1,22 +1,24 @@
 //! Pure-Rust ribbon mesh generator for sampled 3D centerlines.
 //!
 //! Generates a triangle grid with Godot-compatible clockwise front-face winding
-//! (viewed from above), upward-facing surface normals, and UV coordinates where
-//! `u = 0` lies on the `forward × UP` side, `u = 1` lies on the opposite side,
-//! and `v` progresses from `0.0` to `steps` along the rows.
+//! (viewed from above), upward-facing surface normals, Godot-format tangents
+//! whose `+U` axis follows `-side` and whose reconstructed binormal follows
+//! `-V` upstream, and UV coordinates where `u = 0` lies on the `forward × UP`
+//! side, `u = 1` lies on the opposite side, and `v` progresses from `0.0` to
+//! `steps` along the rows.
 
 /// Maximum number of centerline rows accepted by [`build`].
 pub(crate) const MAX_ROWS: usize = 1_000_000;
 
 /// Maximum number of width subdivisions (`columns`) accepted by [`build`].
-const MAX_COLUMNS: usize = 4_096;
+pub(crate) const MAX_COLUMNS: usize = 4_096;
 
 /// Maximum total vertex count accepted by [`build`] (also guarantees all
-/// vertex and triangle indices fit comfortably inside `i32`).
-const MAX_VERTICES: usize = 2_000_000;
+/// vertex, tangent, and triangle indices fit comfortably inside `i32`).
+pub(crate) const MAX_VERTICES: usize = 2_000_000;
 
 /// Maximum absolute coordinate, half-width, or UV step magnitude accepted by [`build`].
-const MAX_COORD: f32 = 1.0e7;
+pub(crate) const MAX_COORD: f32 = 1.0e7;
 
 /// Minimum half-width accepted by [`build`].
 const MIN_HALF_WIDTH: f32 = 1.0e-6;
@@ -37,20 +39,25 @@ const MIN_TURN_SUM_LEN: f64 = 1.0e-4;
 pub struct Ribbon {
     pub vertices: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
+    /// Godot-format vertex tangents `[tx, ty, tz, sign]` where `xyz` points
+    /// along `+U` (`-side`) and `cross(normal, tangent.xyz) * sign` points
+    /// along `-V` upstream.
+    pub tangents: Vec<[f32; 4]>,
     pub uvs: Vec<[f32; 2]>,
+    pub uv2s: Option<Vec<[f32; 2]>>,
     pub indices: Vec<i32>,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Vec3 {
-    x: f64,
-    y: f64,
-    z: f64,
+pub(crate) struct Vec3 {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) z: f64,
 }
 
 impl Vec3 {
     #[inline]
-    fn from_f32(p: [f32; 3]) -> Self {
+    pub(crate) fn from_f32(p: [f32; 3]) -> Self {
         Self {
             x: f64::from(p[0]),
             y: f64::from(p[1]),
@@ -59,7 +66,7 @@ impl Vec3 {
     }
 
     #[inline]
-    fn add(self, other: Self) -> Self {
+    pub(crate) fn add(self, other: Self) -> Self {
         Self {
             x: self.x + other.x,
             y: self.y + other.y,
@@ -68,7 +75,7 @@ impl Vec3 {
     }
 
     #[inline]
-    fn sub(self, other: Self) -> Self {
+    pub(crate) fn sub(self, other: Self) -> Self {
         Self {
             x: self.x - other.x,
             y: self.y - other.y,
@@ -77,7 +84,7 @@ impl Vec3 {
     }
 
     #[inline]
-    fn scale(self, s: f64) -> Self {
+    pub(crate) fn scale(self, s: f64) -> Self {
         Self {
             x: self.x * s,
             y: self.y * s,
@@ -86,17 +93,17 @@ impl Vec3 {
     }
 
     #[inline]
-    fn length(self) -> f64 {
+    pub(crate) fn length(self) -> f64 {
         (self.x * self.x + self.y * self.y + self.z * self.z).sqrt()
     }
 
     #[inline]
-    fn horiz_length(self) -> f64 {
+    pub(crate) fn horiz_length(self) -> f64 {
         self.x.hypot(self.z)
     }
 
     #[inline]
-    fn cross(self, other: Self) -> Self {
+    pub(crate) fn cross(self, other: Self) -> Self {
         Self {
             x: self.y * other.z - self.z * other.y,
             y: self.z * other.x - self.x * other.z,
@@ -105,7 +112,7 @@ impl Vec3 {
     }
 
     #[inline]
-    fn to_f32(self) -> [f32; 3] {
+    pub(crate) fn to_f32(self) -> [f32; 3] {
         [
             clean_zero(self.x as f32),
             clean_zero(self.y as f32),
@@ -115,63 +122,41 @@ impl Vec3 {
 }
 
 #[inline]
-fn clean_zero(v: f32) -> f32 {
+pub(crate) fn clean_zero(v: f32) -> f32 {
     if v == 0.0 { 0.0 } else { v }
 }
 
-/// Builds a ribbon mesh along a sampled 3D centerline.
-///
-/// - `points`: ordered centerline samples (`len >= 2`). If the first and last
-///   points coincide (within floating-point closure tolerance) and `len >= 4`,
-///   the centerline is treated as a closed loop so the seam shares a smooth
-///   tangent, side axis, and normal while preserving distinct seam UVs
-///   (`v = 0.0` at row `0` and `v = steps` at the final row).
-/// - `half_widths`: half-width at each centerline row (`len == points.len()`,
-///   strictly positive and finite).
-/// - `columns`: number of quad subdivisions across the ribbon width (`>= 1`),
-///   producing `columns + 1` vertices per row.
-/// - `steps`: positive finite UV `y` span from row `0` (`0.0`) to the final
-///   row (`steps`), parameterized by centerline arc length.
-pub fn build(
-    points: &[[f32; 3]],
-    half_widths: &[f32],
-    columns: usize,
-    steps: f32,
-) -> Result<Ribbon, &'static str> {
-    let rows = points.len();
-    if rows < 2 {
-        return Err("points must contain at least 2 samples");
-    }
-    if rows != half_widths.len() {
-        return Err("points and half_widths must have the same length");
-    }
-    if columns == 0 {
-        return Err("columns must be at least 1");
-    }
-    if !steps.is_finite() || steps <= 0.0 {
-        return Err("steps must be finite and positive");
-    }
-    if steps > MAX_COORD {
-        return Err("steps exceeds maximum supported magnitude");
-    }
-    if rows > MAX_ROWS {
-        return Err("point count exceeds maximum supported size");
-    }
-    if columns > MAX_COLUMNS {
-        return Err("columns exceeds maximum supported size");
-    }
+pub(crate) struct CenterlineFrames {
+    pub(crate) sides: Vec<Vec3>,
+    pub(crate) normals: Vec<[f32; 3]>,
+    pub(crate) tangents: Vec<[f32; 4]>,
+    pub(crate) cum_len: Vec<f64>,
+    pub(crate) total_len: f64,
+}
 
+/// Validates mesh output buffer dimensions against hard caps and `i32`/`usize`
+/// overflows, returning `(verts_per_row, vertex_count, index_count)`.
+pub(crate) fn check_output_caps(
+    emitted_rows: usize,
+    quad_rows: usize,
+    columns: usize,
+) -> Result<(usize, usize, usize), &'static str> {
     let verts_per_row = columns
         .checked_add(1)
         .ok_or("columns overflows vertex stride")?;
-    let vertex_count = rows
+    let vertex_count = emitted_rows
         .checked_mul(verts_per_row)
         .ok_or("mesh dimensions overflow vertex count")?;
     if vertex_count > MAX_VERTICES || vertex_count > i32::MAX as usize {
         return Err("mesh vertex count exceeds maximum supported size");
     }
+    let tangent_floats = vertex_count
+        .checked_mul(4)
+        .ok_or("mesh dimensions overflow tangent buffer")?;
+    if tangent_floats > i32::MAX as usize {
+        return Err("mesh tangent buffer exceeds i32 limit");
+    }
 
-    let quad_rows = rows - 1;
     let quad_count = quad_rows
         .checked_mul(columns)
         .ok_or("mesh dimensions overflow quad count")?;
@@ -181,6 +166,18 @@ pub fn build(
     if index_count > i32::MAX as usize {
         return Err("mesh index count exceeds i32 limit");
     }
+
+    Ok((verts_per_row, vertex_count, index_count))
+}
+
+/// Validates centerline coordinates and half-widths and computes per-row frames
+/// (`side`, upward `normal`, Godot `tangent`, and cumulative arc lengths).
+pub(crate) fn compute_frames(
+    points: &[[f32; 3]],
+    half_widths: &[f32],
+) -> Result<CenterlineFrames, &'static str> {
+    let rows = points.len();
+    let quad_rows = rows - 1;
 
     let mut max_coord_scale = 1.0_f64;
     for (p, &hw) in points.iter().zip(half_widths.iter()) {
@@ -253,9 +250,11 @@ pub fn build(
         );
     }
 
-    // Compute per-row horizontal side vectors (`forward × UP`) and upward normals.
+    // Compute per-row horizontal side vectors (`forward × UP`), upward normals,
+    // and Godot-format tangents (`-side`, binormal sign `+1.0`).
     let mut sides = Vec::with_capacity(rows);
-    let mut row_normals = Vec::with_capacity(rows);
+    let mut normals = Vec::with_capacity(rows);
+    let mut tangents = Vec::with_capacity(rows);
 
     for i in 0..rows {
         let raw_forward = if is_closed && (i == 0 || i == rows - 1) {
@@ -294,91 +293,199 @@ pub fn build(
         }
         let normal = raw_normal.scale(1.0 / normal_len);
 
+        // `+U` runs from `+hw * side` (`u = 0`) to `-hw * side` (`u = 1`).
+        // Match PlaneMesh: the reconstructed binormal points along decreasing V.
+        let tangent = [
+            clean_zero((-side.x) as f32),
+            0.0_f32,
+            clean_zero((-side.z) as f32),
+            1.0_f32,
+        ];
+
         sides.push(side);
-        row_normals.push(normal.to_f32());
+        normals.push(normal.to_f32());
+        tangents.push(tangent);
     }
 
-    // Populate vertex, normal, and UV buffers.
-    let mut vertices = Vec::with_capacity(vertex_count);
-    let mut normals = Vec::with_capacity(vertex_count);
-    let mut uvs = Vec::with_capacity(vertex_count);
+    Ok(CenterlineFrames {
+        sides,
+        normals,
+        tangents,
+        cum_len,
+        total_len,
+    })
+}
 
+#[inline]
+pub(crate) fn push_row_vertices(
+    points: &[[f32; 3]],
+    half_widths: &[f32],
+    frames: &CenterlineFrames,
+    row: usize,
+    columns: usize,
+    steps: f32,
+    vertices: &mut Vec<[f32; 3]>,
+    normals: &mut Vec<[f32; 3]>,
+    tangents: &mut Vec<[f32; 4]>,
+    uvs: &mut Vec<[f32; 2]>,
+) {
+    let rows = points.len();
     let cols_f64 = columns as f64;
-    let steps_f64 = f64::from(steps);
+    let center = Vec3::from_f32(points[row]);
+    let side = frames.sides[row];
+    let normal = frames.normals[row];
+    let tangent = frames.tangents[row];
+    let hw = f64::from(half_widths[row]);
 
-    for r in 0..rows {
-        let center = Vec3::from_f32(points[r]);
-        let side = sides[r];
-        let normal = row_normals[r];
-        let hw = f64::from(half_widths[r]);
+    let v = if row == 0 {
+        0.0_f32
+    } else if row == rows - 1 {
+        steps
+    } else {
+        clean_zero(((frames.cum_len[row] / frames.total_len) * f64::from(steps)) as f32)
+    };
 
-        let v = if r == 0 {
+    for c in 0..=columns {
+        let u = if c == 0 {
             0.0_f32
-        } else if r == rows - 1 {
-            steps
+        } else if c == columns {
+            1.0_f32
         } else {
-            clean_zero(((cum_len[r] / total_len) * steps_f64) as f32)
+            clean_zero((c as f64 / cols_f64) as f32)
         };
 
-        for c in 0..=columns {
-            let u = if c == 0 {
-                0.0_f32
-            } else if c == columns {
-                1.0_f32
-            } else {
-                clean_zero((c as f64 / cols_f64) as f32)
-            };
+        // `c = 0` (`u = 0`) is at `+hw * side` (`forward × UP` side);
+        // `c = columns` (`u = 1`) is at `-hw * side` (opposite side).
+        let lateral = ((columns as f64 - 2.0 * c as f64) / cols_f64) * hw;
+        let pos = center.add(side.scale(lateral));
 
-            // `c = 0` (`u = 0`) is at `+hw * side` (`forward × UP` side);
-            // `c = columns` (`u = 1`) is at `-hw * side` (opposite side).
-            let lateral = ((columns as f64 - 2.0 * c as f64) / cols_f64) * hw;
-            let pos = center.add(side.scale(lateral));
+        vertices.push(pos.to_f32());
+        normals.push(normal);
+        tangents.push(tangent);
+        uvs.push([u, v]);
+    }
+}
 
-            vertices.push(pos.to_f32());
-            normals.push(normal);
-            uvs.push([u, v]);
-        }
+/// Appends Godot clockwise front-face triangle indices (viewed from above)
+/// connecting emitted rows `row_a` and `row_b`.
+///
+/// For each quad between `row_a` and `row_b`, columns `c` and `c + 1`:
+///   `a = (row_a, c)`       `[+side, back]`
+///   `b = (row_a, c + 1)`   `[-side, back]`
+///   `c_idx = (row_b, c)`   `[+side, forward]`
+///   `d = (row_b, c + 1)`   `[-side, forward]`
+/// Triangles `(a, b, c_idx)` and `(b, d, c_idx)` wind clockwise from `+Y`,
+/// matching Godot's `(p2 - p0) × (p1 - p0)` upward front-face normal.
+#[inline]
+pub(crate) fn push_quad_row_indices(
+    indices: &mut Vec<i32>,
+    row_a: usize,
+    row_b: usize,
+    columns: usize,
+    verts_per_row: usize,
+) {
+    let row_start = row_a * verts_per_row;
+    let next_row_start = row_b * verts_per_row;
+    for c in 0..columns {
+        let a = (row_start + c) as i32;
+        let b = (row_start + c + 1) as i32;
+        let c_idx = (next_row_start + c) as i32;
+        let d = (next_row_start + c + 1) as i32;
+        indices.extend_from_slice(&[a, b, c_idx, b, d, c_idx]);
+    }
+}
+
+/// Builds a ribbon mesh along a sampled 3D centerline.
+///
+/// - `points`: ordered centerline samples (`len >= 2`). If the first and last
+///   points coincide (within floating-point closure tolerance) and `len >= 4`,
+///   the centerline is treated as a closed loop so the seam shares a smooth
+///   tangent, side axis, and normal while preserving distinct seam UVs
+///   (`v = 0.0` at row `0` and `v = steps` at the final row).
+/// - `half_widths`: half-width at each centerline row (`len == points.len()`,
+///   strictly positive and finite).
+/// - `columns`: number of quad subdivisions across the ribbon width (`>= 1`),
+///   producing `columns + 1` vertices per row.
+/// - `steps`: positive finite UV `y` span from row `0` (`0.0`) to the final
+///   row (`steps`), parameterized by centerline arc length.
+pub fn build(
+    points: &[[f32; 3]],
+    half_widths: &[f32],
+    columns: usize,
+    steps: f32,
+) -> Result<Ribbon, &'static str> {
+    let rows = points.len();
+    if rows < 2 {
+        return Err("points must contain at least 2 samples");
+    }
+    if rows != half_widths.len() {
+        return Err("points and half_widths must have the same length");
+    }
+    if columns == 0 {
+        return Err("columns must be at least 1");
+    }
+    if !steps.is_finite() || steps <= 0.0 {
+        return Err("steps must be finite and positive");
+    }
+    if steps > MAX_COORD {
+        return Err("steps exceeds maximum supported magnitude");
+    }
+    if rows > MAX_ROWS {
+        return Err("point count exceeds maximum supported size");
+    }
+    if columns > MAX_COLUMNS {
+        return Err("columns exceeds maximum supported size");
     }
 
-    // Build Godot clockwise front-face triangle indices (viewed from above).
-    // For each quad between row `r` and row `r + 1`, columns `c` and `c + 1`:
-    //   a = (r, c)         [+side, back]
-    //   b = (r, c + 1)     [-side, back]
-    //   c_idx = (r + 1, c) [+side, forward]
-    //   d = (r + 1, c + 1) [-side, forward]
-    // Triangles `(a, b, c_idx)` and `(b, d, c_idx)` wind clockwise from `+Y`,
-    // matching Godot's `(p2 - p0) × (p1 - p0)` upward front-face normal.
+    let quad_rows = rows - 1;
+    let (verts_per_row, vertex_count, index_count) = check_output_caps(rows, quad_rows, columns)?;
+    let frames = compute_frames(points, half_widths)?;
+
+    let mut vertices = Vec::with_capacity(vertex_count);
+    let mut normals = Vec::with_capacity(vertex_count);
+    let mut tangents = Vec::with_capacity(vertex_count);
+    let mut uvs = Vec::with_capacity(vertex_count);
+
+    for r in 0..rows {
+        push_row_vertices(
+            points,
+            half_widths,
+            &frames,
+            r,
+            columns,
+            steps,
+            &mut vertices,
+            &mut normals,
+            &mut tangents,
+            &mut uvs,
+        );
+    }
+
     let mut indices = Vec::with_capacity(index_count);
     for r in 0..quad_rows {
-        let row_start = r * verts_per_row;
-        let next_row_start = (r + 1) * verts_per_row;
-        for c in 0..columns {
-            let a = (row_start + c) as i32;
-            let b = (row_start + c + 1) as i32;
-            let c_idx = (next_row_start + c) as i32;
-            let d = (next_row_start + c + 1) as i32;
-            indices.extend_from_slice(&[a, b, c_idx, b, d, c_idx]);
-        }
+        push_quad_row_indices(&mut indices, r, r + 1, columns, verts_per_row);
     }
 
     Ok(Ribbon {
         vertices,
         normals,
+        tangents,
         uvs,
+        uv2s: None,
         indices,
     })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::f32::consts::TAU;
 
-    fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    pub(crate) fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
         [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
     }
 
-    fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    pub(crate) fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
         [
             a[1] * b[2] - a[2] * b[1],
             a[2] * b[0] - a[0] * b[2],
@@ -386,12 +493,24 @@ mod tests {
         ]
     }
 
-    fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    pub(crate) fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
         a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
     }
 
-    fn len3(v: [f32; 3]) -> f32 {
+    pub(crate) fn len3(v: [f32; 3]) -> f32 {
         dot3(v, v).sqrt()
+    }
+
+    pub(crate) fn scale3(v: [f32; 3], s: f32) -> [f32; 3] {
+        [v[0] * s, v[1] * s, v[2] * s]
+    }
+
+    /// Godot shader binormal reconstruction: `cross(NORMAL, TANGENT.xyz) * TANGENT.w`.
+    pub(crate) fn godot_binormal(normal: [f32; 3], tangent: [f32; 4]) -> [f32; 3] {
+        scale3(
+            cross3(normal, [tangent[0], tangent[1], tangent[2]]),
+            tangent[3],
+        )
     }
 
     /// Godot CW front-face normal for triangle `(p0, p1, p2)` is `(p2 - p0) × (p1 - p0)`.
@@ -399,10 +518,45 @@ mod tests {
         cross3(sub3(p2, p0), sub3(p1, p0))
     }
 
-    fn assert_all_triangles_cw_from_above(ribbon: &Ribbon) {
+    pub(crate) fn assert_all_triangles_cw_from_above(ribbon: &Ribbon) {
         assert_eq!(ribbon.indices.len() % 3, 0);
         assert_eq!(ribbon.vertices.len(), ribbon.normals.len());
+        assert_eq!(ribbon.vertices.len(), ribbon.tangents.len());
         assert_eq!(ribbon.vertices.len(), ribbon.uvs.len());
+        if let Some(uv2s) = &ribbon.uv2s {
+            assert_eq!(ribbon.vertices.len(), uv2s.len());
+        }
+
+        for (i, (&n, &t)) in ribbon
+            .normals
+            .iter()
+            .zip(ribbon.tangents.iter())
+            .enumerate()
+        {
+            let t3 = [t[0], t[1], t[2]];
+            assert!(
+                (len3(t3) - 1.0).abs() < 1e-4,
+                "vertex {i} tangent not unit length: {t:?}"
+            );
+            assert_eq!(
+                t[1], 0.0,
+                "vertex {i} tangent must remain horizontal: {t:?}"
+            );
+            assert_eq!(t[3], 1.0, "vertex {i} tangent sign must be 1.0: {t:?}");
+            assert!(
+                dot3(n, t3).abs() < 1e-4,
+                "vertex {i} tangent {t3:?} not orthogonal to normal {n:?}"
+            );
+            let b = godot_binormal(n, t);
+            assert!(
+                (len3(b) - 1.0).abs() < 1e-4,
+                "vertex {i} Godot binormal not unit length: {b:?}"
+            );
+            assert!(
+                dot3(b, n).abs() < 1e-4 && dot3(b, t3).abs() < 1e-4,
+                "vertex {i} TBN basis not orthonormal"
+            );
+        }
 
         for tri in ribbon.indices.chunks_exact(3) {
             let i0 = usize::try_from(tri[0]).expect("negative vertex index");
@@ -451,7 +605,9 @@ mod tests {
         let ribbon = build(&points, &half_widths, columns, steps).expect("valid ribbon");
         assert_eq!(ribbon.vertices.len(), 4 * (columns + 1));
         assert_eq!(ribbon.normals.len(), 4 * (columns + 1));
+        assert_eq!(ribbon.tangents.len(), 4 * (columns + 1));
         assert_eq!(ribbon.uvs.len(), 4 * (columns + 1));
+        assert!(ribbon.uv2s.is_none());
         assert_eq!(ribbon.indices.len(), 3 * columns * 6);
 
         let stride = columns + 1;
@@ -475,6 +631,11 @@ mod tests {
                 assert!((ribbon.uvs[idx][0] - expected_u).abs() < 1e-6);
                 assert!((ribbon.uvs[idx][1] - expected_v).abs() < 1e-5);
                 assert_eq!(ribbon.normals[idx], [0.0, 1.0, 0.0]);
+                assert_eq!(ribbon.tangents[idx], [-1.0, 0.0, 0.0, 1.0]);
+                assert_eq!(
+                    godot_binormal(ribbon.normals[idx], ribbon.tangents[idx]),
+                    [0.0, 0.0, 1.0]
+                );
             }
         }
 
@@ -482,7 +643,7 @@ mod tests {
     }
 
     #[test]
-    fn winding_and_uv_side_across_cardinal_and_diagonal_headings() {
+    fn winding_tangents_and_uv_side_across_cardinal_and_diagonal_headings() {
         let headings = [
             [0.0_f32, 0.0, -1.0],
             [0.0, 0.0, 1.0],
@@ -520,24 +681,43 @@ mod tests {
             let offset_u1 = sub3(v_u1, p0);
             assert!((dot3(offset_u0, expected_side) - hw).abs() < 1e-4);
             assert!((dot3(offset_u1, expected_side) + hw).abs() < 1e-4);
+
+            // Tangent points along `+U` (`-side`), and Godot binormal points along `-V` (`-fwd`).
+            let fwd_len = len3(fwd);
+            let expected_fwd = [fwd[0] / fwd_len, fwd[1] / fwd_len, fwd[2] / fwd_len];
+            for (&n, &t) in ribbon.normals.iter().zip(ribbon.tangents.iter()) {
+                assert!((t[0] + expected_side[0]).abs() < 1e-5);
+                assert_eq!(t[1], 0.0);
+                assert!((t[2] + expected_side[2]).abs() < 1e-5);
+                assert_eq!(t[3], 1.0);
+
+                let b = godot_binormal(n, t);
+                assert!((b[0] + expected_fwd[0]).abs() < 1e-5);
+                assert!((b[1] + expected_fwd[1]).abs() < 1e-5);
+                assert!((b[2] + expected_fwd[2]).abs() < 1e-5);
+            }
         }
     }
 
     #[test]
-    fn sloped_ribbons_preserve_level_banks_and_upward_normals() {
+    fn sloped_ribbons_preserve_level_banks_normals_and_upstream_binormals() {
         // Downhill slope along -Z and uphill slope along +X.
         let cases = [
             (
                 vec![[0.0, 12.0, 0.0], [0.0, 6.0, -8.0], [0.0, 0.0, -16.0]],
                 [0.0_f32, 0.8, -0.6],
+                [-1.0_f32, 0.0, 0.0, 1.0],
+                [0.0_f32, 0.6, 0.8],
             ),
             (
                 vec![[0.0, 0.0, 0.0], [8.0, 6.0, 0.0], [16.0, 12.0, 0.0]],
                 [-0.6_f32, 0.8, 0.0],
+                [0.0_f32, 0.0, -1.0, 1.0],
+                [-0.8_f32, -0.6, 0.0],
             ),
         ];
 
-        for (points, expected_normal) in cases {
+        for (points, expected_normal, expected_tangent, expected_binormal) in cases {
             let half_widths = [4.0, 5.0, 6.0];
             let columns = 3;
             let ribbon = build(&points, &half_widths, columns, 5.0).expect("valid sloped ribbon");
@@ -553,10 +733,20 @@ mod tests {
                 assert!((len3(sub3(first, last)) - 2.0 * half_widths[r]).abs() < 1e-4);
 
                 for c in 0..=columns {
-                    let n = ribbon.normals[r * stride + c];
+                    let idx = r * stride + c;
+                    let n = ribbon.normals[idx];
+                    let t = ribbon.tangents[idx];
+                    let b = godot_binormal(n, t);
                     assert!((n[0] - expected_normal[0]).abs() < 1e-4);
                     assert!((n[1] - expected_normal[1]).abs() < 1e-4);
                     assert!((n[2] - expected_normal[2]).abs() < 1e-4);
+                    assert!((t[0] - expected_tangent[0]).abs() < 1e-4);
+                    assert!((t[1] - expected_tangent[1]).abs() < 1e-4);
+                    assert!((t[2] - expected_tangent[2]).abs() < 1e-4);
+                    assert_eq!(t[3], expected_tangent[3]);
+                    assert!((b[0] - expected_binormal[0]).abs() < 1e-4);
+                    assert!((b[1] - expected_binormal[1]).abs() < 1e-4);
+                    assert!((b[2] - expected_binormal[2]).abs() < 1e-4);
                 }
             }
         }
@@ -607,7 +797,9 @@ mod tests {
 
             assert_eq!(ribbon.vertices.len(), (segments + 1) * stride);
             assert_eq!(ribbon.normals.len(), (segments + 1) * stride);
+            assert_eq!(ribbon.tangents.len(), (segments + 1) * stride);
             assert_eq!(ribbon.uvs.len(), (segments + 1) * stride);
+            assert!(ribbon.uv2s.is_none());
             assert_eq!(ribbon.indices.len(), segments * columns * 6);
 
             // Verify every row's inner, center, and outer radii plus total width.
@@ -657,6 +849,7 @@ mod tests {
                 );
                 assert_eq!(ribbon.normals[c], [0.0, 1.0, 0.0]);
                 assert_eq!(ribbon.normals[segments * stride + c], [0.0, 1.0, 0.0]);
+                assert_eq!(ribbon.tangents[c], ribbon.tangents[segments * stride + c]);
                 assert_eq!(ribbon.uvs[c][1], 0.0);
                 assert_eq!(ribbon.uvs[segments * stride + c][1], steps);
             }
@@ -742,6 +935,7 @@ mod tests {
         let quad = build(&[[0.0, 0.0, 0.0], [0.0, 0.0, -4.0]], &[2.5, 2.5], 1, 1.0)
             .expect("valid single quad");
         assert_eq!(quad.vertices.len(), 4);
+        assert_eq!(quad.tangents.len(), 4);
         assert_eq!(quad.indices, vec![0, 1, 2, 1, 3, 2]);
         assert_all_triangles_cw_from_above(&quad);
 
@@ -773,6 +967,10 @@ mod tests {
             assert_eq!(
                 loop_ribbon.normals[c],
                 loop_ribbon.normals[segments * stride + c]
+            );
+            assert_eq!(
+                loop_ribbon.tangents[c],
+                loop_ribbon.tangents[segments * stride + c]
             );
         }
         assert_all_triangles_cw_from_above(&loop_ribbon);
