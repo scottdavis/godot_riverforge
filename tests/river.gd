@@ -31,6 +31,7 @@ func _run_all_tests() -> void:
 		return
 
 	await _run_case("waterfall", _test_waterfall)
+	await _run_case("link_isolation", _test_link_isolation)
 	await _run_case("live_connection", _test_live_connection)
 	await _run_case("connected_ribbon", _test_connected_ribbon)
 	await _run_case("joined_basin", _test_basin)
@@ -908,10 +909,9 @@ func _test_live_connection() -> void:
 	basin.outer_radius = 15
 	for i in 2: await process_frame
 	_expect_approx(basin.mesh.get_aabb().position.x, -15, 0.01, CASE, "Retrim after radius change")
-	var valid := basin.mesh
 	source.position.y = 2
 	for i in 3: await process_frame
-	_expect(basin.mesh == valid and not basin._get_configuration_warnings().is_empty(), CASE, "Transient invalid edit")
+	_expect(basin.mesh != null and source.mesh != null and not basin._get_configuration_warnings().is_empty(), CASE, "Transient invalid edit")
 	source.position = Vector3(3, 0, 0)
 	for i in 3: await process_frame
 	_expect_approx(basin.mesh.get_aabb().end.x, 33, 0.01, CASE, "Transform recovery")
@@ -959,6 +959,10 @@ func _test_waterfall() -> void:
 				valid = false
 		_expect(valid, CASE, "Collapsed triangle")
 		_expect(fall.get_child_count(true) == 1 and fall.get_child_count() == 0, CASE, "Missing internal mist")
+		fall.curve.set_point_position(2, Vector3(0.003, 0, 0))
+		for i in 3: await process_frame
+		var mist := fall.get_child(0, true) as GPUParticles3D
+		_expect(absf(mist.basis.x.x) > 0.999, CASE, "Mist ignored lip direction")
 		fall.curve.set_point_position(2, Vector3(0, 0, 2))
 		for i in 3: await process_frame
 		var spray := fall.get_child(0, true) as GPUParticles3D
@@ -969,6 +973,12 @@ func _test_waterfall() -> void:
 		_expect(fall.get_child_count(true) == 0, CASE, "Disabled mist still present")
 		var water := fall.mesh.surface_get_material(0) as ShaderMaterial
 		_expect(water.get_shader_parameter("i_impact_foam") == 0.0, CASE, "Foam setting")
+		var custom := ShaderMaterial.new()
+		custom.shader = preload("res://addons/riverforge/lava.gdshader")
+		fall.river_material = custom
+		await process_frame
+		var applied := fall.mesh.surface_get_material(0) as ShaderMaterial
+		_expect(applied.shader == custom.shader, CASE, "Custom shader replaced")
 		fall.waterfall_end = 1
 		await process_frame
 		_expect(fall.mesh == null, CASE, "Invalid span accepted")
@@ -976,3 +986,50 @@ func _test_waterfall() -> void:
 		await process_frame
 		_expect(fall.mesh != null, CASE, "Did not restore ribbon")
 	fall.free()
+
+
+func _test_link_isolation() -> void:
+	const CASE := "link_isolation"
+	var scene := Node3D.new()
+	var basin := preload("res://addons/riverforge/basin.gd").new()
+	basin.name = "Pool"
+	scene.add_child(basin)
+	basin.owner = scene
+	basin.channels = PackedVector3Array([Vector3(90, 1, 6)])
+	basin.connections = [{"source": NodePath("../A"), "samples": PackedVector3Array()}, {"source": NodePath("../B")}]
+	for id in ["A", "B"]:
+		var river := RiverType.new()
+		river.name = id
+		river.curve = Curve3D.new()
+		river.curve.add_point(Vector3(24, 0, 0))
+		river.curve.add_point(Vector3(8, 0, 0))
+		river.half_widths = PackedFloat32Array([1, 1])
+		river.visible = id != "A"
+		if id == "B":
+			river.position.y = 2
+			river.rotation.y = PI
+		scene.add_child(river)
+		river.owner = scene
+	var packed := PackedScene.new()
+	_expect(packed.pack(scene) == OK, CASE, "Pack old hidden ribbon")
+	scene.free()
+	var loaded := packed.instantiate()
+	root.add_child(loaded)
+	for i in 3: await process_frame
+	const BasinType = preload("res://addons/riverforge/basin.gd")
+	var pool := loaded.get_node("Pool") as BasinType
+	var a := loaded.get_node("A") as MeshInstance3D
+	var b := loaded.get_node("B") as MeshInstance3D
+	if _expect(pool.mesh != null, CASE, "Invalid link blanked basin on load"):
+		_expect(pool.mesh.get_aabb().end.z > 15.9 and pool.mesh.get_aabb().end.x > 23.9, CASE, "Lost channel or valid connection")
+		_expect(a.visible and a.mesh == null and b.mesh != null, CASE, "Wrong source suppressed")
+		b.position.y = 0
+		for i in 3: await process_frame
+		_expect(b.mesh == null and pool.mesh.get_aabb().position.x < -23.9, CASE, "Repaired source did not reconnect")
+		b.rotation.y = 0
+		for i in 3: await process_frame
+		_expect(pool.mesh != null and a.mesh == null and b.mesh != null, CASE, "Mouth conflict broke first link")
+		pool.connections = []
+		for i in 2: await process_frame
+		_expect(a.visible and a.mesh != null, CASE, "Legacy river hidden after disconnect")
+	loaded.free()

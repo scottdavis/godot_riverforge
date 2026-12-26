@@ -279,10 +279,8 @@ func _rebuild_now() -> void:
 	_profile_mesh = _build_river_mesh()
 	if _profile_mesh and waterfall_enabled and impact_mist > 0:
 		var pool := curve.get_point_position(waterfall_end)
-		var across := (pool - curve.get_point_position(waterfall_start)).cross(Vector3.UP).normalized()
-		if across.is_zero_approx() and waterfall_start > 0:
-			across = (pool - curve.get_point_position(waterfall_start - 1)).cross(Vector3.UP).normalized()
-		_spray = Waterfall.mist(pool, Vector3.RIGHT if across.is_zero_approx() else across, half_widths[waterfall_end], impact_mist)
+		var across := Waterfall.heading(curve, waterfall_start, waterfall_end).cross(Vector3.UP)
+		_spray = Waterfall.mist(pool, across, half_widths[waterfall_end], impact_mist)
 		add_child(_spray, false, Node.INTERNAL_MODE_BACK)
 	var point_count := curve.point_count if curve else 0
 	if Engine.is_editor_hint() and _point_count != point_count:
@@ -452,7 +450,8 @@ func _build_river_mesh() -> ArrayMesh:
 		var sheet := Waterfall.build(path, widths, control_distances, sampled_points, sampled_widths, waterfall_start, waterfall_end, effective_width_divisions, steps_int)
 		if sheet:
 			var water := river_material.duplicate() as ShaderMaterial if river_material else ShaderMaterial.new()
-			water.shader = preload("res://addons/riverforge/water.gdshader")
+			if not water.shader:
+				water.shader = preload("res://addons/riverforge/water.gdshader")
 			water.set_shader_parameter(&"i_fall_duration", sqrt(2.0 * drop / 9.81))
 			water.set_shader_parameter(&"i_impact_foam", impact_foam)
 			water.set_shader_parameter(&"i_valid_flowmap", false)

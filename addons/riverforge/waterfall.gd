@@ -1,11 +1,7 @@
 @tool
 extends RefCounted
 
-## A continuous strip. The selected span follows a ballistic arc instead of
-## a steep spline, so even a vertical drop has a defined cross-stream axis.
-static func build(path: Curve3D, widths: PackedFloat32Array, distances: PackedFloat32Array,
-		points: PackedVector3Array, sizes: PackedFloat32Array, start: int, end: int,
-		columns: int, steps: int) -> ArrayMesh:
+static func heading(path: Curve3D, start: int, end: int) -> Vector3:
 	var lip := path.get_point_position(start)
 	var pool := path.get_point_position(end)
 	var span := pool - lip
@@ -18,6 +14,19 @@ static func build(path: Curve3D, widths: PackedFloat32Array, distances: PackedFl
 			direction = path.get_point_position(end + 1) - pool
 		direction.y = 0
 		direction = Vector3.FORWARD if direction.is_zero_approx() else direction.normalized()
+	return direction
+
+
+## A continuous strip. The selected span follows a ballistic arc instead of
+## a steep spline, so even a vertical drop has a defined cross-stream axis.
+static func build(path: Curve3D, widths: PackedFloat32Array, distances: PackedFloat32Array,
+		points: PackedVector3Array, sizes: PackedFloat32Array, start: int, end: int,
+		columns: int, steps: int) -> ArrayMesh:
+	var lip := path.get_point_position(start)
+	var pool := path.get_point_position(end)
+	var span := pool - lip
+	span.y = 0
+	var direction := heading(path, start, end)
 	var spacing := distances[-1] / (points.size() - 1)
 	var centers := PackedVector3Array()
 	var radii := PackedFloat32Array()

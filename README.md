@@ -75,7 +75,7 @@ Enable **Riverforge** under Project Settings ? Plugins (enabled in this demo), a
 
 - **Add inlet** or **Add outlet** starts placement. Click beyond the bank to set the end. Adjust heading, half-width and length in the inspector. **Reverse** swaps the flow direction. Right-click or Escape cancels placement.
 - For an existing open RiverforgeRiver, choose the visible river in the dropdown and press **Connect river**. Use the same elevation as the basin. Riverforge trims the near end, takes its width and direction, and joins the sampled path to the rim with shared vertices. The basin material covers the entire surface.
-- Connections are live. Editing a curve, changing widths, moving either node or resizing the basin recalculates the mouth and current. The scene stores the path to the original river. While the basin draws the joined surface, the source keeps its editable curve. **Disconnect**, hiding the basin or deleting it restores the original ribbon. Undo and redo work in the editor. Temporary invalid edits keep the last valid surface. Unloading the source closes its mouth until the river returns.
+- Connections are live. Editing a curve, changing widths, moving either node or resizing the basin recalculates the mouth and current. The scene stores the path to the original river. While the basin draws the joined surface, the source keeps its editable curve. **Disconnect**, hiding the basin or deleting it restores the original ribbon. Undo and redo work in the editor. An invalid join falls back to a separate ribbon and reconnects automatically when corrected. Unloading the source closes its mouth until the river returns.
 
 Up to 32 connections can share one flat mesh. Mouths must have separate banks. Avoid crossing the channels further downstream. Sloping joins, river-to-river intersections and changing water levels are unsupported.
 
@@ -98,7 +98,7 @@ river.impact_mist = 0.65
 
 The falling sheet replaces the span between the two points, including any intermediate handles. The rest of the path remains a river. The sheet uses flight time to accelerate the streaks, adds foam at the landing and emits soft billboard mist. Set the mist to zero to remove the emitter. This is local spray, not volumetric fog.
 
-The prototype supports one drop per open river, including a vertical drop. It uses the bundled water shader and requires no baked flow atlas or material override. Keep drops on a separate river from flat basin connections. Point selections are indices, so recheck them after inserting or deleting control points.
+The prototype supports one drop per open river, including a vertical drop. Leave the material empty for the bundled water shader. A custom shader stays assigned. To animate it, read flight time fraction, sheet coverage and impact weight from vertex color RGB, and use the uniforms `i_fall_duration` (seconds) and `i_impact_foam`. Clear any baked flow atlas or material override before enabling a drop. Keep drops on a separate river from flat basin connections. Point selections are indices, so recheck them after inserting or deleting control points.
 
 ## Tests
 
