@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Godot Riverforge | Field guide</title>
+<title>Riverforge Documentation | Godot 4.8</title>
 <style>
 *{box-sizing:border-box}html{scroll-padding-top:6rem}body{background:#0b181c;color:#dce8e4;font:17px/1.65 system-ui,sans-serif;margin:0}a{color:#7fe2c6;text-underline-offset:4px}
 header{position:sticky;top:0;background:#0b181cf5;z-index:1;border-bottom:1px solid #314044}
@@ -13,89 +13,86 @@ section,footer{border-top:1px solid #314044;padding:3rem 0}.intro{padding:3rem 0
 figure{margin:1.6rem 0}video{background:#13282d;aspect-ratio:16/9}figcaption a{white-space:nowrap}.jump{display:flex;gap:.7rem;flex-wrap:wrap;margin:1.3rem 0}.jump a{padding:.45rem .9rem;border:1px solid #365958;border-radius:6px;text-decoration:none}.jump a:first-child{background:#94e5ce;color:#0b181c;font-weight:650}a:hover{filter:brightness(1.16)}.grid figure{margin:1rem 0}video,img{display:block;width:100%;border-radius:10px}figcaption,footer{color:#aac1c4;font-size:.9rem}figcaption{padding:.65rem 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:2rem;align-items:center}.grid>*{min-width:0}
 code{color:#f9cc99;font-size:.92em}pre{padding:1.3rem;background:#13282d;border-radius:10px;overflow:auto;line-height:1.55;font-size:15px}pre code{color:#aff1db}ol{padding-left:1.3rem}details{border-left:2px solid #49796e;padding-left:1rem}summary{cursor:pointer;color:#94e5ce} @media(max-width:800px){.grid{display:block}nav{gap:1rem}section{padding:2rem 0}.intro{padding:2rem 0 1rem}}
 </style>
-<link rel="stylesheet" href="syntax.css">
-<script defer data-manual src="vendor/prism.min.js"></script>
-<script defer src="syntax.js"></script>
+<style>
+body{overflow-wrap:break-word}h1{overflow-wrap:anywhere}code{overflow-wrap:anywhere}
+@media(max-width:690px){header{position:static}header nav[aria-label="Documentation"]{flex-wrap:wrap;white-space:normal;gap:.6rem 1rem}header nav a:first-child{margin-right:0}h1{font-size:2.5rem}}
+</style>
 </head>
 <body id="top">
-<header><nav aria-label="Guide"><a href="#top">≈ Riverforge</a><a href="#install">Install</a><a href="editor.html">Editor</a><a href="#river">Rivers</a><a href="#connections">Connections</a><a href="#falls">Waterfalls</a><a href="#materials">Shaders</a><a href="#waves">Wind</a><a href="examples.html">Code</a><a href="https://github.com/scottdavis/godot_riverforge">GitHub ↗</a></nav></header>
+<header><nav aria-label="Documentation"><a href="index.html" aria-current="page">Riverforge</a><a href="index.html#install">Getting Started</a><a href="editor.html">Editor Guide</a><a href="examples.html">Code Examples</a><a href="https://github.com/scottdavis/godot_riverforge">GitHub</a></nav></header>
 <main>
-<div class="intro"><small>Godot 4.8 · Forward+ · Field guide</small><h1>Godot Riverforge</h1>
-<p>Draw a river with a curve, connect it to a lake, or send it over a cliff. Riverforge builds the mesh in Rust and gives your shader the direction of the current.</p>
-<p>Riverforge was inspired by <a href="https://github.com/Arnklit/Waterways">Waterways</a> and its approach to shaping rivers with curves in Godot.</p>
-<p><a href="editor.html#lake">Draw a lake</a>, <a href="editor.html#ocean">connect a river to a Terrain3D ocean</a> or <a href="editor.html#depth">set up underwater shading</a>.</p>
-<div class="jump"><a href="#install">Get started</a><a href="editor.html">Editor walkthrough</a><a href="examples.html">Code examples ↗</a></div><figure><video aria-label="Two lava channels meet a circular moat at the Crucible Citadel." controls playsinline muted loop preload="none" poster="media/citadel.jpg" src="media/citadel.mp4"></video><figcaption>Two lava channels meet a circular moat at the Crucible Citadel. <a href="media/citadel.mp4">1080p video</a> · <a href="media/citadel.jpg">Still</a></figcaption></figure></div>
-<section id="install"><small>01 / Setup</small><h2>Run the demo</h2>
-<ol><li>Open a successful <a href="https://github.com/scottdavis/godot_riverforge/actions/workflows/native.yml">Riverforge build</a>. Sign in to download the artifact for Windows x86-64, Linux x86-64 or Apple silicon. Extract the ZIP and the archive inside it. The macOS library is unsigned.</li>
-<li>Copy <code>addons/riverforge</code>, including <code>bin</code>, into your project. Open it in Godot and enable <strong>Riverforge</strong> under Project Settings → Plugins.</li>
-<li>For the demo, use the <a href="https://github.com/scottdavis/godot_riverforge#build-and-run">source project</a> with the matching library installed. Press <strong>F5</strong> to play, <strong>B</strong> for the moat, <strong>W</strong> for the waterfall and <strong>Space</strong> to switch water and lava.</li></ol></section>
-<section id="river"><small>02 / Geometry</small><h2>Shape the banks</h2>
-<div class="grid"><div><p>Paste this into a Node3D script. The river widens from four to six units as it flows toward negative Z. Each point needs one positive half-width, measured from the center to a bank.</p>
-<p>For a loop, set <code>path.closed = true</code> on a curve with at least three distinct points. Keep the banks narrower than the bend radius. Increase length divisions for tighter bends.</p></div>
-<pre><code>extends Node3D
-
-func _ready() -> void:
-    var river := RiverforgeRiver.new()
-    var path := Curve3D.new()
-    path.add_point(Vector3.ZERO)
-    path.add_point(Vector3(0, 0, -12))
-    river.curve = path
-    river.half_widths = PackedFloat32Array([2, 3])
-    var mat := ShaderMaterial.new()
-    mat.shader = preload(
-        "res://addons/riverforge/water.gdshader")
-    river.river_material = mat
-    add_child(river)</code></pre></div></section>
-<section id="connections"><small>03 / Live connections</small><h2>Join a river to a lake</h2>
-<div class="grid"><ol><li>Add a <strong>RiverforgeBasin</strong>. <a href="editor.html#pond">Make a circle in the editor</a> and try the radius slider to switch between a pond and a moat.</li>
-<li>Place an open, level river at the basin’s elevation. Select the basin, choose the river and click <strong>Connect river</strong>. The nearest end sets the mouth. Curve order determines whether water enters or leaves.</li>
-<li>Move a point or edit a width. The mouth and current update together. <strong>Disconnect</strong> brings back the independent ribbon.</li></ol><figure><video aria-label="Near Starfall, the river passes under the bridge and reaches the lake." controls playsinline muted loop preload="none" poster="media/starfall.jpg" src="media/starfall.mp4"></video><figcaption>Near Starfall, the river passes under the bridge and reaches the lake. <a href="media/starfall.mp4">1080p video</a> · <a href="media/starfall.jpg">Still</a></figcaption></figure></div>
-<p>For a short channel, choose <strong>Add inlet</strong> or <strong>Add outlet</strong> and click beyond the bank. Keep mouths separate. Up to 32 channels can share a basin. Flow steers around the island while the water level stays fixed.</p>
-<h3>Draw Water</h3><p>Trace an irregular shoreline in the 3D view, then connect a feeder. <a href="editor.html#lake">Follow the lake walkthrough</a>.</p><a href="editor.html#lake"><img loading="lazy" src="media/lake-ui.png" alt="A drawn lake with a connected feeder in Godot"></a>
-<h3 id="estuary">Where the river meets the ocean</h3>
-<figure><video aria-label="A river flows between rocky banks into the ocean" controls playsinline muted loop preload="none" poster="media/estuary.jpg" src="media/estuary.mp4"></video><figcaption>Follow the current from the river into Terrain3D's ocean. <a href="media/estuary.mp4">1080p video (10 seconds)</a></figcaption></figure>
-<p><a href="editor.html#ocean">Compare the transition and run the estuary scene</a>.</p>
-<h3 id="editor">Inside the Godot editor</h3>
-<p><a href="editor.html">Open the illustrated editor workshop</a> to shape a river, place channels, connect a moat and pick waterfall points.</p>
+<div class="intro">
+<h1>Riverforge Documentation</h1>
+<p>Riverforge is a Godot 4.8 addon for creating rivers, lakes, moats and waterfalls. You can shape a river in the 3D editor, adjust its width along the way and connect it to a lake.</p>
+<p>For example, a stream might narrow as it passes under a bridge and widen as it enters a lake. If you move the bridge later, you can move the bend and bring the banks closer together. Riverforge updates the water surface as you edit the curve.</p>
+<div class="jump"><a href="#install">Getting Started</a><a href="editor.html#curve">Editing Your First River</a><a href="#examples">Examples</a></div>
+<figure><video aria-label="The stream at Starfall passes under the bridge and opens into the lake." controls playsinline muted loop preload="none" poster="media/starfall.jpg" src="media/starfall.mp4"></video><figcaption>The stream at Starfall passes under the bridge and opens into the lake. <a href="media/starfall.mp4">1080p video</a> · <a href="media/starfall.jpg">Still</a></figcaption></figure>
+</div>
+<section id="river"><h2>How Riverforge Works</h2>
+<p>Godot's <code>Curve3D</code> resource describes the path down the center of a river. Each point also has a width setting. Riverforge uses the path and widths to place the banks and fill the space between them with water.</p>
+<p>The water surface is separate from the ground. You can use it with Terrain3D, imported models or a landscape you've built in Godot. You'll need to shape the riverbed yourself. If a hill crosses the path, the water will run through it until you lower the ground or move the curve.</p>
+<h3 id="editor">Riverforge Nodes</h3>
+<ul>
+<li><a href="editor.html#curve"><strong>RiverforgeRiver</strong></a> follows a curve from the first point to the last. Use it for streams, rivers and canals. You can turn a section of the curve into a waterfall.</li>
+<li><a href="editor.html#pond"><strong>RiverforgeBasin</strong></a> fills a circular or hand-drawn shoreline. Connect rivers to the basin to create inlets and outlets. As you edit a connected river, the opening in the bank moves with it.</li>
+<li><a href="editor.html#wind"><strong>RiverforgeWaves</strong></a> adds wind-driven waves to a river or basin. Your game can read the height of the water under a boat or detect when the camera goes underwater.</li>
+</ul>
 <figure><a href="editor.html#curve"><img loading="lazy" src="media/curve-ui.png" alt="The Meander curve in Godot with control points, tangent handles and paired bank handles"></a><figcaption><a href="editor.html#curve">Watch the curve change</a> and learn what each handle does.</figcaption></figure>
-<p>Open <a href="https://github.com/scottdavis/godot_riverforge/blob/main/demo/editor_garden.tscn">demo/editor_garden.tscn</a>. Select <strong>Moat</strong>, choose <strong>NorthFork</strong> and press <strong>Connect river</strong>. Select NorthFork in the scene tree to edit the source. To frame any selected node, press <strong>F</strong> in the 3D view.</p>
-<div class="grid"><figure><a href="media/inlet-ui.png"><img loading="lazy" src="media/inlet-ui.png" alt="Select the moat to place channels or pick NorthFork in the Inspector."></a><figcaption>Select the moat to place channels or pick NorthFork in the Inspector. <a href="media/inlet-ui.png">Full size</a></figcaption></figure><figure><a href="media/connected-ui.png"><img loading="lazy" src="media/connected-ui.png" alt="After Connect river, the bank opens and the Inspector lists the live inlet."></a><figcaption>After Connect river, the bank opens and the Inspector lists the live inlet. <a href="media/connected-ui.png">Full size</a></figcaption></figure></div><details><summary>Build a moat in GDScript</summary><pre><code>var moat := RiverforgeBasin.new()
-moat.inner_radius = 3.5
-moat.outer_radius = 7.0
-# Heading in degrees, half-width, signed length
-moat.channels = PackedVector3Array([
-    Vector3(224, 1.4, -20), # Inlet
-    Vector3(54, 1.2, 20),   # Outlet
-])
-add_child(moat)</code></pre></details>
-<figure><video aria-label="Four branches meet at the Elven confluence." controls playsinline muted loop preload="none" poster="media/confluence.jpg" src="media/confluence.mp4"></video><figcaption>Four branches meet at the Elven confluence. <a href="media/confluence.mp4">1080p video</a> · <a href="media/confluence.jpg">Still</a></figcaption></figure><p>The game examples use an extra adapter that restores the terrain slope along each branch outside the mouth. The standalone addon joins level rivers.</p></section>
-<section id="falls"><small>04 / Drops</small><h2>Pick the lip and landing</h2>
-<div class="grid"><figure><video aria-label="The Grove waterfall spreads into foam at the landing." controls playsinline muted loop preload="none" poster="media/grove.jpg" src="media/grove.mp4"></video><figcaption>The Grove waterfall spreads into foam at the landing. <a href="media/grove.mp4">1080p video</a> · <a href="media/grove.jpg">Still</a></figcaption></figure><div><p>Select a river and open <strong>Waterfall → Pick waterfall on curve</strong>. Click the lip and a lower downstream point. A falling sheet replaces the span between them. Adjust impact foam and mist to soften the landing.</p>
-<pre><code># Code counts points from zero.
-river.waterfall_start = 0
-river.waterfall_end = 1
-river.waterfall_enabled = true
-river.impact_foam = 0.9
-river.impact_mist = 0.65</code></pre></div></div>
-<figure><a href="media/fall-ui.png"><img loading="lazy" src="media/fall-ui.png" alt="Point 2 is the selected lip. Click point 3 to set the landing."></a><figcaption>Point 2 is the selected lip. Click point 3 to set the landing. <a href="media/fall-ui.png">Full size</a></figcaption></figure><p>Lower the second point before trying this on the sample river. Use one drop per open curve. Keep it separate from basin joins and remove baked flow maps and material overrides. Recheck point indices after inserting or deleting points.</p></section>
-<section id="materials"><small>05 / Materials</small><h2>Water, lava and custom shaders</h2>
-<p>Assign a ShaderMaterial to <code>river_material</code> or <code>basin_material</code>. Water reads screen color and depth so the shallow bed shows through. Switch to <code>lava.gdshader</code> for opaque, emissive crust. After editing a template in place, call <code>request_rebuild()</code> on the river or <code>rebuild()</code> on the basin.</p>
-<div class="grid"><figure><video aria-label="Northwest inlet at the Citadel" controls playsinline muted loop preload="none" poster="media/inlet.jpg" src="media/inlet.mp4"></video><figcaption>The northwest channel passes under a bridge into the moat. <a href="media/inlet.mp4">1080p video</a> · <a href="media/inlet.jpg">Still</a></figcaption></figure><figure><video aria-label="Lava flows away from the moat toward the southeast." controls playsinline muted loop preload="none" poster="media/outlet.jpg" src="media/outlet.mp4"></video><figcaption>Lava flows away from the moat toward the southeast. <a href="media/outlet.mp4">1080p video</a> · <a href="media/outlet.jpg">Still</a></figcaption></figure></div><figure id="lavafall"><video aria-label="Lava spills over the southeast rim of the Crucible Citadel" controls playsinline muted loop preload="none" poster="media/lavafall.jpg" src="media/lavafall.mp4"></video><figcaption>Watch the dark crust stretch into faster streaks as the lava clears the rim. <a href="media/lavafall.mp4">1080p video</a> · <a href="media/lavafall.jpg">Still</a></figcaption></figure>
-<p>The Citadel uses the game’s existing painted obsidian shader. Its joined surface reads UV2 for the current and the blue vertex channel for bank cooling. At the southeast lip, a Riverforge waterfall uses the same obsidian shader. The red vertex channel tracks how long the lava has been falling. Equal time steps cover more distance lower on the sheet, so the crust accelerates. The drop continues into the void, with no pool or impact spray.</p>
-<details><summary>Read the current in your own shader</summary><p>On ribbons, U crosses the banks and V increases downstream. For a baked atlas set <code>flow_map</code> and <code>baked_steps</code>. On a joined basin, UV2 holds signed local XZ velocity. Halve its X component for the planar UV scale. Blue vertex color approaches zero at a bank.</p><p>On a waterfall, vertex RGB carries flight fraction, sheet coverage and impact weight. Use <code>i_fall_duration</code> for timing. See the <a href="https://github.com/scottdavis/godot_riverforge#materials-and-flow-maps">shader inputs</a>.</p></details></section>
-<section id="waves"><small>06 / Wind and buoyancy</small><h2>Follow the moving surface</h2>
-<p>Add a RiverforgeWaves child to a river or basin using the bundled water shader. Wind points along world X and Z in meters per second. This example creates a breeze toward positive X.</p>
-<pre><code>var waves := RiverforgeWaves.new()
-waves.wind = Vector2(8.0, 0.0)
-waves.wavelength = 12.0
-waves.max_height = 0.22
-river.add_child(waves)</code></pre>
+</section>
+<section id="install"><h2>Getting Started</h2>
+<p>If you're new to Riverforge, we recommend trying the demo project first. It includes scenes you can edit and run. If you already have a landscape in Godot, you can install just the addon and start with your own scene.</p>
+<h3>Requirements</h3>
+<p>Use Godot 4.8 with the Forward+ renderer for the included materials. Builds are available for Windows and Linux on x86-64 and for macOS on Apple silicon. The macOS library is unsigned.</p>
+<h3>Downloading Riverforge</h3>
+<ol><li>Sign in to GitHub and open the <a href="https://github.com/scottdavis/godot_riverforge/actions/workflows/native.yml">Riverforge builds</a>. Choose a successful run on <strong>main</strong>.</li>
+<li>Under <strong>Artifacts</strong>, download the package for your platform. Extract the ZIP file, then extract the <code>.tar.gz</code> archive inside it.</li>
+<li>Locate <code>addons/riverforge</code>. Its <code>bin</code> folder should contain the library for your platform. You can also <a href="https://github.com/scottdavis/godot_riverforge#build-and-run">build the library from source</a>.</li></ol>
+<div class="grid"><div>
+<h3 id="demo">Trying the Demo Project</h3>
+<ol><li>Download the <a href="https://github.com/scottdavis/godot_riverforge">source project</a> for the same commit as the build. The demo scenes are in the source project. The platform package contains only the addon.</li>
+<li>Copy the extracted <code>bin</code> folder into the project's <code>addons/riverforge</code> directory.</li>
+<li>Import <code>project.godot</code> in Godot. Enable <strong>Riverforge</strong> under <strong>Project Settings &rarr; Plugins</strong>.</li>
+<li>Press <kbd>F5</kbd> to play. You should see a river. Press <kbd>B</kbd> for the moat or <kbd>W</kbd> for the waterfall. On the river or moat, press <kbd>Space</kbd> to switch between water and lava.</li></ol>
+<p>Stop the demo and follow <a href="editor.html#setup">Editing Your First River</a> to change a bend in the editor.</p>
+</div><div>
+<h3 id="own-project">Installing in Your Own Project</h3>
+<ol><li>Copy the entire extracted <code>addons/riverforge</code> folder, including <code>bin</code>, into the project alongside your other addons.</li>
+<li>Open the project and enable <strong>Riverforge</strong> under <strong>Project Settings &rarr; Plugins</strong>.</li>
+<li>Open a 3D scene and click <strong>Add Child Node</strong>. Search for <strong>RiverforgeRiver</strong>. If the node appears, you're ready to <a href="editor.html#new-river">create a river from scratch</a>.</li></ol>
+<p>If the node or its controls are missing, see <a href="editor.html#fix">Troubleshooting</a>.</p>
+</div></div></section>
+<section id="connections"><h2>Lakes, Moats and River Connections</h2>
+<p>For a pond, set the outer radius of a basin. Increasing the inner radius leaves an opening in the middle for an island or a castle. Try the <a href="editor.html#pond">radius slider</a> to see how the two settings affect the width of a moat.</p>
+<p>For a lake with an irregular bank, use <a href="editor.html#lake">Draw Water</a> to trace the shoreline. Bring the end of a level river inside the lake, then select the basin and click <strong>Connect river</strong>. The basin draws the joined surface, and you can still edit the original curve.</p>
+<div class="grid"><figure><a href="media/inlet-ui.png"><img loading="lazy" src="media/inlet-ui.png" alt="Select the moat to place channels or pick NorthFork in the Inspector."></a><figcaption>Select the moat to place channels or pick NorthFork in the Inspector. <a href="media/inlet-ui.png">Full size</a></figcaption></figure><figure><a href="media/connected-ui.png"><img loading="lazy" src="media/connected-ui.png" alt="After Connect river, the bank opens and the Inspector lists the live inlet."></a><figcaption>After Connect river, the bank opens and the Inspector lists the live inlet. <a href="media/connected-ui.png">Full size</a></figcaption></figure></div>
+<p>The <a href="editor.html#join">connection tutorial</a> uses the moat in the practice scene. It also explains how to change the direction of the current.</p>
+<h3 id="estuary">Connecting to a Terrain3D Ocean</h3>
+<p>At the coast, the end of a river can form a straight edge where it meets the waves. Riverforge adjusts the mouth to the sea level in Terrain3D's example ocean material and gradually fades the river into the ocean.</p>
+<figure><video aria-label="A river flows between rocky banks into the ocean" controls playsinline muted loop preload="none" poster="media/estuary.jpg" src="media/estuary.mp4"></video><figcaption>Follow the current from the river into Terrain3D's ocean. <a href="media/estuary.mp4">1080p video (10 seconds)</a></figcaption></figure>
+<p><a href="editor.html#ocean">Compare the two river mouths</a> and try changing the sea level in the estuary scene. The demo uses a finite ocean surface and runs without the Terrain3D plugin.</p></section>
+<section id="falls"><h2>Waterfalls</h2>
+<p>Where a river reaches a cliff, select the point where the water leaves the ground and a lower point where it lands. Riverforge replaces the section between them with a falling sheet of water. The rest of the river still follows your curve.</p>
+<figure><video aria-label="The Grove waterfall spreads into foam at the landing." controls playsinline muted loop preload="none" poster="media/grove.jpg" src="media/grove.mp4"></video><figcaption>The Grove waterfall spreads into foam at the landing. <a href="media/grove.mp4">1080p video</a> · <a href="media/grove.jpg">Still</a></figcaption></figure>
+<p>Use <a href="editor.html#drop">the waterfall controls</a> to adjust the foam and spray at the landing. Each open river supports one drop. Use a separate river for a waterfall upstream of a level lake connection.</p></section>
+<section id="waves"><h2>Wind, Buoyancy and Underwater Effects</h2>
+<p>Wind moves the surface of the water. To make a raft follow that motion, your game can sample the water height under each corner. If one side rises before the other, the raft tilts as the wave passes.</p>
 <figure><video aria-label="Watch the raft and buoy rise against the marks on the fixed post." controls playsinline muted loop preload="none" poster="media/buoyancy.jpg" src="media/buoyancy.mp4"></video><figcaption>Watch the raft and buoy rise against the marks on the fixed post. <a href="media/buoyancy.mp4">1080p video</a> · <a href="media/buoyancy.jpg">Still</a></figcaption></figure>
-<p>Run <code>godot --script res://demo/buoyancy.gd</code> from the project root to try the <a href="https://github.com/scottdavis/godot_riverforge/blob/main/demo/buoyancy.gd">raft example</a>.</p><p>Sample under a float each physics tick. For joined rivers, attach the wave node to the basin that draws the mesh. An empty result means the query missed the surface, including the island in a moat.</p>
-<pre><code>func follow_water(float_node: Node3D, waves: RiverforgeWaves) -> void:
-    var hit := waves.sample_surface(float_node.global_position)
-    if not hit.is_empty():
-        float_node.global_position.y = hit.height</code></pre>
-<p>The sample also gives the triangle normal and vertical wave velocity. Use these for tilt and damping. You supply the forces for a physics body. Wind waves replace the bundled UV displacement while attached. Use enough subdivisions to resolve each crest. Arbitrary custom shader displacement and horizontal currents are outside this query.</p>
-<a href="examples.html">Open the GDScript and shader examples →</a></section></main><footer>Game footage captured in Aetherion using Godot Forward+. Game artwork is shown for illustration. <a href="https://github.com/scottdavis/godot_riverforge/blob/main/LICENSE">MIT addon license</a> · <a href="#top">Back to top ↑</a></footer>
+<p>Run <code>godot --script res://demo/buoyancy.gd</code> from the source project to try the <a href="https://github.com/scottdavis/godot_riverforge/blob/main/demo/buoyancy.gd">raft example</a>. See <a href="editor.html#wind">Wind and Waves</a> for the editor settings and <a href="examples.html#wind-sampling">Sampling the Water Surface</a> for a buoyancy script.</p>
+<p>The same node can detect when the camera goes below the surface. See <a href="editor.html#depth">Underwater Effects</a> to set the depth and color of the water.</p></section>
+<section id="materials"><h2>Water and Lava Materials</h2>
+<p>The water material lets you see the riverbed through shallow water. The lava material covers the bed with a moving layer of dark crust and glowing fissures. You can <a href="editor.html#material">change the material</a> without redrawing the river.</p>
+<p>If you already use a water shader, see <a href="examples.html#custom-shader">Writing a Custom Shader</a> for an example that follows the current around an island and accelerates over a waterfall.</p></section>
+<section id="examples"><h2>Examples from Aetherion</h2>
+<p>These examples show how Riverforge fits into a game world. The scenes and artwork belong to Aetherion and are separate from the downloadable demo project.</p>
+<h3>Joining Several Rivers</h3>
+<figure><video aria-label="Four branches meet at the Elven confluence." controls playsinline muted loop preload="none" poster="media/confluence.jpg" src="media/confluence.mp4"></video><figcaption>Four branches meet at the Elven confluence. <a href="media/confluence.mp4">1080p video</a> · <a href="media/confluence.jpg">Still</a></figcaption></figure>
+<p>The four branches meet at the same water level. Aetherion uses an additional script to follow the slope of the terrain farther upstream. With the standalone addon, keep each connected river level along its full length.</p>
+<h3>Crucible Citadel</h3>
+<p>A circular moat carries lava around the Citadel. One channel brings lava under the bridge and another carries it toward the edge of the land. The game uses its own painted obsidian material on both the moat and the waterfall.</p>
+<figure><video aria-label="Two lava channels meet a circular moat at the Crucible Citadel." controls playsinline muted loop preload="none" poster="media/citadel.jpg" src="media/citadel.mp4"></video><figcaption>Two lava channels meet a circular moat at the Crucible Citadel. <a href="media/citadel.mp4">1080p video</a> · <a href="media/citadel.jpg">Still</a></figcaption></figure>
+<div class="grid"><figure><video aria-label="Northwest inlet at the Citadel" controls playsinline muted loop preload="none" poster="media/inlet.jpg" src="media/inlet.mp4"></video><figcaption>The northwest channel passes under a bridge into the moat. <a href="media/inlet.mp4">1080p video</a> · <a href="media/inlet.jpg">Still</a></figcaption></figure><figure><video aria-label="Lava flows away from the moat toward the southeast." controls playsinline muted loop preload="none" poster="media/outlet.jpg" src="media/outlet.mp4"></video><figcaption>Lava flows away from the moat toward the southeast. <a href="media/outlet.mp4">1080p video</a> · <a href="media/outlet.jpg">Still</a></figcaption></figure></div><figure id="lavafall"><video aria-label="Lava spills over the southeast rim of the Crucible Citadel" controls playsinline muted loop preload="none" poster="media/lavafall.jpg" src="media/lavafall.mp4"></video><figcaption>Watch the dark crust stretch into faster streaks as the lava clears the rim. <a href="media/lavafall.mp4">1080p video</a> · <a href="media/lavafall.jpg">Still</a></figcaption></figure>
+<p>At the rim, the dark patches of crust stretch as the lava picks up speed. The fall continues into the void, so there is no impact spray at the bottom.</p>
+</section>
+<section><h2>Credits</h2><p>Riverforge was inspired by <a href="https://github.com/Arnklit/Waterways">Waterways</a> and its approach to shaping rivers with curves in Godot.</p></section>
+</main><footer><a href="https://github.com/scottdavis/godot_riverforge/blob/main/LICENSE">MIT addon license</a> &middot; <a href="#top">Back to top</a></footer>
 </body></html>
