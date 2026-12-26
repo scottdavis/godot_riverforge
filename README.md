@@ -14,6 +14,8 @@ Riverforge was inspired by [Waterways](https://github.com/Arnklit/Waterways) and
 
 ### Try the river mouth
 
+[Watch the river flow into the ocean in 1080p](https://scottdavis.github.io/godot_riverforge/#estuary)
+
 Open [demo/estuary.tscn](demo/estuary.tscn) and press **F6**. **Space** toggles blending, **C** cycles views and **[ / ]** adjust sea level. [Compare the 1080p captures](https://scottdavis.github.io/godot_riverforge/editor.html#ocean).
 
 The demo uses [Terrain3D](https://github.com/TokisanGames/Terrain3D) 1.1.0's example ocean shader and a modified material on a finite grid. [MIT license and credits](demo/terrain3d/LICENSE.txt). No Terrain3D installation is required for this scene.
