@@ -152,6 +152,8 @@ godot --headless --import
 godot --headless --script res://tests/river.gd
 ```
 
+Use `godot --fixed-fps 60 --resolution 1280x720 --script res://tests/lava_velocity.gd` to measure crust acceleration at three heights on a 20 m lavafall.
+
 With a graphical display and Forward+, run `godot --script res://tests/surfaces.gd` to check shallow-water transmission and lava opacity with MSAA disabled and at 4×.
 
 Released under the [MIT license](LICENSE).
