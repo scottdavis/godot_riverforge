@@ -30,6 +30,7 @@ func _run_all_tests() -> void:
 		_finish()
 		return
 
+	await _run_case("editor garden", _test_garden)
 	await _run_case("wind and buoyancy", _test_waves)
 	await _run_case("waterfall", _test_waterfall)
 	await _run_case("link_isolation", _test_link_isolation)
@@ -1078,3 +1079,24 @@ func _test_waves() -> void:
 	_expect(waves.sample_surface(Vector3.ZERO).is_empty(), "waves", "island")
 	_expect(not waves.sample_surface(Vector3(6, 0, 0)).is_empty(), "waves", "annulus")
 	basin.free()
+
+
+func _test_garden() -> void:
+	const BasinType = preload("res://addons/riverforge/basin.gd")
+	var scene := preload("res://demo/editor_garden.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	var pool := scene.get_node("Moat") as BasinType
+	var feeder := scene.get_node("NorthFork") as RiverType
+	for child in scene.get_children():
+		_expect(child.mesh != null, "garden", "missing surface " + str(child.name))
+	pool.connections = [{"source": pool.get_path_to(feeder)}]
+	await process_frame
+	await process_frame
+	_expect(feeder.has_basin() and not feeder.mesh, "garden", "feeder should join the moat")
+	var original := pool.mesh
+	feeder.curve.set_point_position(0, Vector3(-1, 0, -8))
+	await process_frame
+	await process_frame
+	_expect(feeder.has_basin() and pool.mesh != original and pool.mesh != null, "garden", "moved inlet should stay joined")
+	scene.free()

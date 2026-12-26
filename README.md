@@ -18,6 +18,8 @@ CI produces separate archives for each platform. The Mac build is unsigned and h
 
 Open `project.godot` in the editor and press F5. To use Riverforge elsewhere, copy the whole `addons/riverforge` directory, including the matching native library, into your project before opening it.
 
+For an editable example open [the editor garden](demo/editor_garden.tscn). Select **Moat**, choose **NorthFork**, and press **Connect river**. The scene also has a separate waterfall and a meandering river. Frame any selected node with **F** in the 3D viewport.
+
 ## Create a river
 
 ```gdscript
