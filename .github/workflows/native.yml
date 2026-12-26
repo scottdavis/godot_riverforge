@@ -1,0 +1,32 @@
+name: Build Riverforge
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, library: riverforge.dll, platform: windows-x86_64}
+          - {os: ubuntu-22.04, library: libriverforge.so, platform: linux-x86_64}
+          - {os: macos-latest, library: libriverforge.dylib, platform: macos-arm64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Package addon
+        shell: bash
+        run: |
+          mkdir -p addons/riverforge/bin
+          cp target/release/${{ matrix.library }} addons/riverforge/bin/
+          cp LICENSE addons/riverforge/
+          tar -czf riverforge-${{ matrix.platform }}.tar.gz addons/riverforge
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: riverforge-${{ matrix.platform }}
+          path: riverforge-*.tar.gz
+          if-no-files-found: error

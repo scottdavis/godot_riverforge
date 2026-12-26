@@ -1,0 +1,377 @@
+@tool
+class_name RiverforgeRiver
+extends MeshInstance3D
+
+## Procedural river ribbon mesh node backed by the native RiverforgeBuilder GDExtension.
+
+const BUILDER_CLASS_NAME: StringName = &"RiverforgeBuilder"
+const BUILD_MESH_METHOD: StringName = &"build_mesh"
+
+const MAX_LENGTH_DIVISIONS: int = 64
+const MAX_WIDTH_DIVISIONS: int = 64
+const MAX_ROWS: int = 65536
+const MAX_VERTICES: int = 262144
+
+const MIN_CURVE_LENGTH: float = 1.0e-4
+const MIN_SEGMENT_SUBSTEPS: int = 8
+const MAX_SEGMENT_SUBSTEPS: int = 64
+
+static var _warned_missing_builder: bool = false
+
+## Centerline curve defining the river path. Closed loops are authored with an
+## explicit duplicate endpoint matching the first control point.
+@export var curve: Curve3D = null:
+	set(value):
+		if curve == value:
+			return
+		if is_inside_tree():
+			_disconnect_curve_signal()
+		curve = value
+		if is_inside_tree():
+			_connect_curve_signal()
+		_mark_dirty()
+
+## Per-control-point half-widths along the curve (must match curve.point_count
+## and contain only strictly positive finite values).
+@export var half_widths: PackedFloat32Array = PackedFloat32Array():
+	set(value):
+		half_widths = value
+		_mark_dirty()
+
+## Number of length subdivisions per step along the centerline.
+@export_range(1, 64, 1) var length_divisions: int = 3:
+	set(value):
+		if length_divisions == value:
+			return
+		length_divisions = value
+		_mark_dirty()
+
+## Number of quad subdivisions across the river width.
+@export_range(1, 64, 1) var width_divisions: int = 5:
+	set(value):
+		if width_divisions == value:
+			return
+		width_divisions = value
+		_mark_dirty()
+
+var _connected_curve: Curve3D = null
+var _builder: RefCounted = null
+var _ready_called: bool = false
+var _dirty: bool = true
+var _rebuild_queued: bool = false
+var _build_count: int = 0
+
+
+## Returns true if the native RiverforgeBuilder GDExtension class is loaded.
+static func is_builder_available() -> bool:
+	return ClassDB.class_exists(BUILDER_CLASS_NAME) and ClassDB.can_instantiate(BUILDER_CLASS_NAME)
+
+
+func _enter_tree() -> void:
+	_connect_curve_signal()
+	if _ready_called and _dirty:
+		_schedule_rebuild()
+
+
+func _ready() -> void:
+	_ready_called = true
+	_connect_curve_signal()
+	_rebuild_now()
+
+
+func _exit_tree() -> void:
+	# Curve edits while disconnected must be picked up on remount.
+	_dirty = true
+	_disconnect_curve_signal()
+	_rebuild_queued = false
+	_builder = null
+
+
+## Returns how many times this node has executed a mesh rebuild since entering ready.
+func get_build_count() -> int:
+	return _build_count
+
+
+## Marks the mesh dirty and schedules a coalesced deferred rebuild once ready.
+func request_rebuild() -> void:
+	_mark_dirty()
+
+
+## Rebuilds the mesh immediately when ready and inside the scene tree.
+## Before _ready(), only marks the node dirty so no premature generation occurs.
+func rebuild() -> void:
+	if not _ready_called or not is_inside_tree():
+		_dirty = true
+		return
+	_rebuild_now()
+
+
+func _mark_dirty() -> void:
+	_dirty = true
+	_schedule_rebuild()
+
+
+func _schedule_rebuild() -> void:
+	if not _ready_called or not is_inside_tree():
+		return
+	if _rebuild_queued:
+		return
+	_rebuild_queued = true
+	call_deferred(&"_flush_rebuild")
+
+
+func _flush_rebuild() -> void:
+	_rebuild_queued = false
+	if not _ready_called or not is_inside_tree():
+		return
+	if not _dirty:
+		return
+	_rebuild_now()
+
+
+func _on_curve_changed() -> void:
+	_mark_dirty()
+
+
+func _connect_curve_signal() -> void:
+	if _connected_curve == curve:
+		return
+	_disconnect_curve_signal()
+	if curve != null:
+		if not curve.changed.is_connected(_on_curve_changed):
+			curve.changed.connect(_on_curve_changed)
+		_connected_curve = curve
+
+
+func _disconnect_curve_signal() -> void:
+	if _connected_curve != null:
+		if _connected_curve.changed.is_connected(_on_curve_changed):
+			_connected_curve.changed.disconnect(_on_curve_changed)
+		_connected_curve = null
+
+
+func _get_or_create_builder() -> RefCounted:
+	if _builder != null:
+		return _builder
+	if not is_builder_available():
+		if not _warned_missing_builder:
+			_warned_missing_builder = true
+			push_warning(
+				"RiverforgeRiver: native class '%s' is unavailable; ensure the Riverforge GDExtension binary is loaded."
+				% String(BUILDER_CLASS_NAME)
+			)
+		return null
+	var instance: Variant = ClassDB.instantiate(BUILDER_CLASS_NAME)
+	if instance is RefCounted:
+		var candidate: RefCounted = instance as RefCounted
+		if candidate.has_method(BUILD_MESH_METHOD):
+			_builder = candidate
+			return _builder
+	return null
+
+
+func _rebuild_now() -> void:
+	_dirty = false
+	_rebuild_queued = false
+	_build_count += 1
+	mesh = _build_river_mesh()
+
+
+func _build_river_mesh() -> ArrayMesh:
+	if curve == null:
+		return null
+
+	var point_count: int = curve.point_count
+	if point_count < 2:
+		return null
+	if half_widths.size() != point_count:
+		return null
+
+	for i: int in range(point_count):
+		var w: float = half_widths[i]
+		if not is_finite(w) or w <= 0.0:
+			return null
+		if not curve.get_point_position(i).is_finite():
+			return null
+		if not curve.get_point_in(i).is_finite():
+			return null
+		if not curve.get_point_out(i).is_finite():
+			return null
+
+		# Godot cannot bake a frame for a collapsed segment.
+		if i > 0 and curve.get_point_position(i) == curve.get_point_position(i - 1) \
+				and curve.get_point_in(i).is_zero_approx() and curve.get_point_out(i - 1).is_zero_approx():
+			return null
+
+	var baked_length: float = curve.get_baked_length()
+	if not is_finite(baked_length) or baked_length < MIN_CURVE_LENGTH:
+		return null
+
+	var control_distances: PackedFloat32Array = _compute_control_point_distances(curve, baked_length)
+	if control_distances.size() != point_count:
+		return null
+
+	var avg_half_width: float = _compute_average_half_width(control_distances, half_widths, baked_length)
+	if not is_finite(avg_half_width) or avg_half_width <= 0.0:
+		return null
+
+	var effective_length_divisions: int = clampi(length_divisions, 1, MAX_LENGTH_DIVISIONS)
+	var effective_width_divisions: int = clampi(width_divisions, 1, MAX_WIDTH_DIVISIONS)
+
+	var verts_per_row: int = effective_width_divisions + 1
+	var max_rows_for_budget: int = mini(
+		MAX_ROWS,
+		floori(float(MAX_VERTICES) / float(verts_per_row))
+	)
+	if max_rows_for_budget < 2:
+		return null
+
+	var max_steps_for_budget: int = maxi(
+		1,
+		floori(float(max_rows_for_budget - 1) / float(effective_length_divisions))
+	)
+	var length_over_width: float = baked_length / avg_half_width
+	if not is_finite(length_over_width):
+		return null
+	var rounded_steps: float = roundf(length_over_width)
+	if not is_finite(rounded_steps):
+		return null
+
+	var steps_int: int = int(clampf(maxf(1.0, rounded_steps), 1.0, float(max_steps_for_budget)))
+	var rows: int = steps_int * effective_length_divisions + 1
+	if rows < 2 or rows > max_rows_for_budget:
+		return null
+
+	var sampled_points: PackedVector3Array = PackedVector3Array()
+	var sampled_widths: PackedFloat32Array = PackedFloat32Array()
+	if sampled_points.resize(rows) != OK or sampled_widths.resize(rows) != OK:
+		return null
+
+	var first_pos: Vector3 = curve.get_point_position(0)
+	var last_pos: Vector3 = curve.get_point_position(point_count - 1)
+	var is_closed_loop: bool = first_pos.is_equal_approx(last_pos)
+
+	var last_row: int = rows - 1
+	var inv_last_row: float = 1.0 / float(last_row)
+	var seg: int = 0
+	var last_seg: int = point_count - 2
+
+	for row_idx: int in range(rows):
+		var dist: float
+		var sample_pos: Vector3
+		var sample_width: float
+
+		if row_idx == 0:
+			dist = 0.0
+			sample_pos = first_pos
+			sample_width = half_widths[0]
+		elif row_idx == last_row:
+			dist = baked_length
+			sample_pos = first_pos if is_closed_loop else last_pos
+			sample_width = half_widths[point_count - 1]
+		else:
+			dist = baked_length * (float(row_idx) * inv_last_row)
+			sample_pos = curve.sample_baked(dist, false)
+			while seg < last_seg and dist > control_distances[seg + 1]:
+				seg += 1
+			var d0: float = control_distances[seg]
+			var d1: float = control_distances[seg + 1]
+			var span: float = d1 - d0
+			if span <= 1.0e-6:
+				sample_width = half_widths[seg + 1]
+			else:
+				var alpha: float = clampf((dist - d0) / span, 0.0, 1.0)
+				sample_width = lerpf(half_widths[seg], half_widths[seg + 1], alpha)
+
+		if not sample_pos.is_finite() or not is_finite(sample_width) or sample_width <= 0.0:
+			return null
+
+		sampled_points[row_idx] = sample_pos
+		sampled_widths[row_idx] = sample_width
+
+	var builder: RefCounted = _get_or_create_builder()
+	if builder == null:
+		return null
+
+	var built: Variant = builder.call(
+		BUILD_MESH_METHOD,
+		sampled_points,
+		sampled_widths,
+		effective_width_divisions,
+		float(steps_int)
+	)
+	if built is ArrayMesh:
+		return built as ArrayMesh
+	return null
+
+
+static func _compute_control_point_distances(
+	source_curve: Curve3D,
+	baked_length: float
+) -> PackedFloat32Array:
+	var point_count: int = source_curve.point_count
+	var distances: PackedFloat32Array = PackedFloat32Array()
+	if point_count < 2 or distances.resize(point_count) != OK:
+		return PackedFloat32Array()
+
+	var safe_interval: float = maxf(source_curve.bake_interval, 0.05)
+	var cumulative: float = 0.0
+	distances[0] = 0.0
+
+	for seg_idx: int in range(point_count - 1):
+		var p0: Vector3 = source_curve.get_point_position(seg_idx)
+		var p1: Vector3 = p0 + source_curve.get_point_out(seg_idx)
+		var p3: Vector3 = source_curve.get_point_position(seg_idx + 1)
+		var p2: Vector3 = p3 + source_curve.get_point_in(seg_idx + 1)
+
+		var poly_len: float = p0.distance_to(p1) + p1.distance_to(p2) + p2.distance_to(p3)
+		var seg_len: float = 0.0
+		if is_finite(poly_len) and poly_len > 0.0:
+			var substeps: int = int(clampf(
+				ceilf(poly_len / safe_interval),
+				float(MIN_SEGMENT_SUBSTEPS),
+				float(MAX_SEGMENT_SUBSTEPS)
+			))
+			var prev: Vector3 = p0
+			var inv_substeps: float = 1.0 / float(substeps)
+			for step_idx: int in range(1, substeps + 1):
+				var curr: Vector3 = p3 if step_idx == substeps else source_curve.sample(seg_idx, float(step_idx) * inv_substeps)
+				seg_len += prev.distance_to(curr)
+				prev = curr
+
+		if not is_finite(seg_len):
+			return PackedFloat32Array()
+		cumulative += seg_len
+		distances[seg_idx + 1] = cumulative
+
+	if not is_finite(cumulative) or cumulative <= 0.0:
+		return PackedFloat32Array()
+
+	var distance_scale: float = baked_length / cumulative
+	if not is_finite(distance_scale):
+		return PackedFloat32Array()
+
+	for i: int in range(1, point_count - 1):
+		distances[i] = clampf(distances[i] * distance_scale, distances[i - 1], baked_length)
+	distances[point_count - 1] = baked_length
+	return distances
+
+
+static func _compute_average_half_width(
+	control_distances: PackedFloat32Array,
+	widths: PackedFloat32Array,
+	baked_length: float
+) -> float:
+	var point_count: int = widths.size()
+	if point_count < 2 or control_distances.size() != point_count or baked_length <= 0.0:
+		return 0.0
+
+	var weighted_sum: float = 0.0
+	for seg_idx: int in range(point_count - 1):
+		var span: float = control_distances[seg_idx + 1] - control_distances[seg_idx]
+		if span > 0.0:
+			weighted_sum += 0.5 * (widths[seg_idx] + widths[seg_idx + 1]) * span
+
+	if not is_finite(weighted_sum) or weighted_sum <= 0.0:
+		return 0.0
+	return weighted_sum / baked_length
