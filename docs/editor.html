@@ -20,7 +20,7 @@ code{overflow-wrap:anywhere;color:#f9cc99;font-size:.92em}pre{padding:1.3rem;bac
 <main><div class="intro"><small>Godot 4.8 · Editor workshop</small><h1>Build a river system</h1>
 <p>Shape a bend, connect a feeder to a moat, and turn a steep section into a waterfall. Everything in this walkthrough can be done in the 3D editor.</p></div>
 <div id="layout"><aside aria-label="On this page"><small>On this page</small>
-<a href="#setup">01 &nbsp; Practice scene</a><a href="#curve">02 &nbsp; Curve handles</a><a href="#pond">03 &nbsp; Ponds and moats</a><a href="#join">04 &nbsp; Live connections</a><a href="#drop">05 &nbsp; Waterfalls</a><a href="#material">06 &nbsp; Lava and wind</a><a href="#fix">07 &nbsp; Troubleshooting</a></aside><article>
+<a href="#setup">01 &nbsp; Practice scene</a><a href="#curve">02 &nbsp; Curve handles</a><a href="#pond">03 &nbsp; Make a circle</a><a href="#join">04 &nbsp; Live connections</a><a href="#drop">05 &nbsp; Waterfalls</a><a href="#material">06 &nbsp; Lava and wind</a><a href="#fix">07 &nbsp; Troubleshooting</a></aside><article>
 <section id="setup"><small>01 / Scene setup</small><h2>Open the practice scene</h2>
 <ol><li>Follow the <a href="index.html#install">install steps</a>, then enable <strong>Riverforge</strong> in Project Settings → Plugins. Choose Forward+ for the included materials.</li>
 <li>In the FileSystem dock open <a href="https://github.com/scottdavis/godot_riverforge/blob/main/demo/editor_garden.tscn">res://demo/editor_garden.tscn</a> from the source project. Save a copy to experiment freely.</li>
@@ -37,14 +37,55 @@ code{overflow-wrap:anywhere;color:#f9cc99;font-size:.92em}pre{padding:1.3rem;bac
 <li><strong style="color:#ffb04c">Pull the amber diamond</strong> to adjust how the river approaches the point. <strong style="color:#ff8ccc">Pull the pink diamond</strong> to change how it leaves. Keep the arms roughly aligned for a smooth turn. A short handle on a straight section lets you introduce a bend.</li>
 <li><strong style="color:#74edab">Drag either green square</strong> away from the centerline. Both banks widen together. Check the second entry in Half Widths, then undo the drag to restore it.</li></ol>
 <p>Right-click to cancel a drag. Undo and redo work on completed edits. To add points, edit the underlying Curve3D and match the Half Widths array to the new point order.</p>
-<details><summary>Close a loop without creating a seam</summary><p>Enable Closed on the Curve3D to join the final point to the first. If the curve already repeats its first point at the end, leave Closed off and give both endpoints the same width. The gizmo moves those two endpoints together. For a circular moat with connected rivers, use the basin below.</p></details>
+<details><summary>Close a loop without creating a seam</summary><p>Enable Closed on the Curve3D to join the final point to the first. If the curve already repeats its first point at the end, leave Closed off and give both endpoints the same width. The gizmo moves those two endpoints together. For a circular moat with connected rivers, follow the <a href="#pond">circle guide</a>.</p></details>
 <h3>Choose how much detail to generate</h3>
 <dl><dt>Half Widths</dt><dd>One value per point. A value of 2 puts each bank two local units from the center. Scaling the node also scales the visible width.</dd>
 <dt>Length Divisions</dt><dd>Increase this first if a bend looks angular or a width change disappears between rows. Try 8 on Meander, then compare with 3.</dd>
 <dt>Width Divisions</dt><dd>Add columns across the water when using vertex waves. Try 8 or 12 so the center can rise while both banks stay pinned.</dd></dl>
 <p class="check"><strong>Check the inside bank.</strong> A tight bend and wide river can fold triangles back over themselves. Lengthen the bend or reduce its half-width before adding subdivisions.</p></section>
-<section id="pond"><small>03 / Basins</small><h2>Turn a pond into a moat</h2>
-<p>Select <strong>Moat</strong> and frame it. Set <strong>Inner Radius</strong> to 0. Keep <strong>Outer Radius</strong> at 3.2. Restore the inner radius to 1.6 to open the island. The practice node is scaled, so the Inspector values are in local units.</p>
+<section id="pond"><small>03 / Basins</small><h2>Make a circle</h2>
+<p>Use <strong>RiverforgeBasin</strong> for a round pond or a circular moat. The node marks the center and two radii set the banks. You can leave Curve3D out of this setup.</p>
+<h3>Build a pond 20 meters across</h3>
+<ol>
+<li>In the Scene tree, select a Node3D parent. Click <strong>+ Add Child Node</strong>, search for <strong>RiverforgeBasin</strong> and click <strong>Create</strong>. The default basin is a ring.</li>
+<li>In the Inspector, set <strong>Inner Radius</strong> to <strong>0</strong>. Leave <strong>Outer Radius</strong> at <strong>10</strong> and <strong>Segments</strong> at <strong>128</strong>. Leave the channel list empty for an unbroken circle. The default water material is applied automatically.</li>
+<li>Move the node to the center of the pond. Set its Y position to the water level. With the pointer over the 3D viewport, press <kbd>F</kbd> to frame the basin and choose the top view from the viewport menu.</li>
+<li>Check that the water reaches the shore. The basin creates a flat surface. Lower the terrain inside the pond if it covers the water. Keep X and Z scale equal on the node and its parents to avoid an oval. At unit scale, a radius of 10 gives a diameter of 20 meters.</li>
+</ol>
+<h3>Leave room for an island</h3>
+<p>Set <strong>Inner Radius</strong> to <strong>6</strong>. The opening is now 12 meters across and the water is 4 meters wide all the way around. Place terrain or a structure in the opening. The basin only generates the water.</p>
+<div class="grid check">
+<svg viewBox="0 0 240 240" role="img" aria-label="Top view of the basin. Teal shows water and the dark center shows the opening.">
+<circle cx="120" cy="120" r="105" fill="#216d73" stroke="#94e5ce" stroke-width="2"/>
+<circle id="opening" cx="120" cy="120" r="63" fill="#132b2f" stroke="#ffd199" stroke-width="2"/>
+<path d="M120 120H225" stroke="#fff9eb" stroke-dasharray="3 3" stroke-width="2"/>
+<circle cx="120" cy="120" r="3" fill="#fff9eb"/>
+<text x="171" y="111" text-anchor="middle" fill="#fff9eb" font-size="14">10 m</text>
+</svg>
+<div><strong>Try it in top view</strong>
+<p>Outer Radius stays at 10 m. Slide to zero to fill the pond.</p>
+<label for="radius">Inner Radius</label> <output for="radius" id="radius-value">6 m</output>
+<input style="width:100%;accent-color:#94e5ce" type="range" min="0" max="9.5" step="0.5" value="6" id="radius">
+<p id="dimensions" aria-live="polite">12 m opening, 4 m of water on each side.</p>
+</div></div>
+<script>
+{
+  const radius = document.getElementById("radius");
+  function drawBasin() {
+    const inner = radius.valueAsNumber;
+    document.getElementById("opening").setAttribute("r", inner * 10.5);
+    document.getElementById("radius-value").textContent = inner + " m";
+    document.getElementById("dimensions").textContent = inner === 0
+      ? "Filled pond, 20 m across."
+      : (inner * 2) + " m opening, " + (10 - inner) + " m of water on each side.";
+  }
+  radius.addEventListener("input", drawBasin);
+  drawBasin();
+}
+</script>
+<p class="check"><strong>Size a moat around an existing wall.</strong> Measure from the center to the outside of the wall. Use that distance for Inner Radius, plus any clearance you want. Add the desired water width to get Outer Radius. Keep Inner Radius smaller than Outer Radius.</p>
+<h3>Try the practice scene</h3>
+<p>Open <a href="#setup">the practice scene</a> and select <strong>Moat</strong>. It already has two channels, which stay in place as you change the opening. Set <strong>Inner Radius</strong> to 0. Keep <strong>Outer Radius</strong> at 3.2. Restore the inner radius to 1.6 to open the island. The practice node is scaled, so the Inspector values are in local units.</p>
 <div class="grid"><figure><a href="media/pond-ui.png"><img loading="lazy" src="media/pond-ui.png" alt="Zero inner radius fills the center."></a><figcaption>Zero inner radius fills the center. <a href="media/pond-ui.png">Enlarge screenshot</a></figcaption></figure><figure><a href="media/basin-ui.png"><img loading="lazy" src="media/basin-ui.png" alt="A positive inner radius opens an island."></a><figcaption>A positive inner radius opens an island. <a href="media/basin-ui.png">Enlarge screenshot</a></figcaption></figure></div>
 <p>Increase <strong>Segments</strong> to round out a faceted rim. Change <strong>Circulation</strong> to add a rotating current. Switch its sign to reverse the rotation. <strong>Texture Scale</strong> changes the spacing of the surface pattern.</p>
 <h3>Place a short channel</h3>

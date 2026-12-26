@@ -45,7 +45,7 @@ func _ready() -> void:
     river.river_material = mat
     add_child(river)</code></pre></div></section>
 <section id="connections"><small>03 / Live connections</small><h2>Join a river to a lake</h2>
-<div class="grid"><ol><li>Add a <strong>RiverforgeBasin</strong>. Use zero inner radius for a lake or a positive inner radius for a moat.</li>
+<div class="grid"><ol><li>Add a <strong>RiverforgeBasin</strong>. <a href="editor.html#pond">Make a circle in the editor</a> and try the radius slider to switch between a pond and a moat.</li>
 <li>Place an open, level river at the basin’s elevation. Select the basin, choose the river and click <strong>Connect river</strong>. The nearest end sets the mouth. Curve order determines whether water enters or leaves.</li>
 <li>Move a point or edit a width. The mouth and current update together. <strong>Disconnect</strong> brings back the independent ribbon.</li></ol><figure><video aria-label="Near Starfall, the river passes under the bridge and reaches the lake." controls playsinline muted loop preload="none" poster="media/starfall.jpg" src="media/starfall.mp4"></video><figcaption>Near Starfall, the river passes under the bridge and reaches the lake. <a href="media/starfall.mp4">1080p video</a> · <a href="media/starfall.jpg">Still</a></figcaption></figure></div>
 <p>For a short channel, choose <strong>Add inlet</strong> or <strong>Add outlet</strong> and click beyond the bank. Keep mouths separate. Up to 32 channels can share a basin. Flow steers around the island while the water level stays fixed.</p>
