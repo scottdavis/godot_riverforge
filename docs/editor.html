@@ -126,6 +126,31 @@ code{overflow-wrap:anywhere;color:#f9cc99;font-size:.92em}pre{padding:1.3rem;bac
 <p>For custom water, keep <strong>Material Override</strong> clear so Riverforge can bind shader inputs. See the <a href="examples.html#custom-shader">custom shader</a> and <a href="examples.html#wind-sampling">buoyancy script</a>.</p></section>
 <section id="ocean"><small>Coastlines</small><h2>Connect to a Terrain3D ocean</h2>
 <p>Riverforge integrates with Terrain3D's example ocean material. The mouth follows its <code>sea_level</code> in world coordinates and fades into the ocean. Terrain3D draws the waves beyond the river.</p>
+<h3>Try the estuary test scene</h3>
+<p>Open <a href="https://github.com/scottdavis/godot_riverforge/blob/main/demo/estuary.tscn">demo/estuary.tscn</a> in the source project and press <kbd>F6</kbd>. Press <kbd>Space</kbd> to compare the square end with the blended mouth. Press <kbd>C</kbd> to cycle between the river, shore and overhead views. Use <kbd>[</kbd> and <kbd>]</kbd> to change sea level by 10 cm.</p>
+<figure>
+<div style="position:relative;overflow:hidden;border-radius:10px">
+<img src="media/estuary-joined.png" alt="Blended river opening into blue coastal water">
+<img id="unjoined" src="media/estuary-separate.png" style="position:absolute;inset:0;clip-path:inset(0 50% 0 0)" alt="The same river with a square end above the ocean">
+<div id="split" style="position:absolute;left:50%;top:0;bottom:0;border-left:2px solid white"></div>
+</div>
+<label for="coast" style="display:flex;justify-content:space-between"><span>Left &middot; Separate</span><span>Right &middot; Joined</span></label>
+<input type="range" style="width:100%;accent-color:#94e5ce" id="coast" value="50" aria-label="Percentage showing the separate river">
+<figcaption>Drag to compare. <a href="media/estuary-separate.png">Separate</a> &middot; <a href="media/estuary-joined.png">Joined</a></figcaption>
+</figure>
+<script>
+{
+  const slider = document.getElementById("coast");
+  function compare() {
+    document.getElementById("unjoined").style.clipPath = "inset(0 " + (100-slider.valueAsNumber) + "% 0 0)";
+    document.getElementById("split").style.left = slider.value + "%";
+  }
+  slider.addEventListener("input", compare);
+  compare();
+}
+</script>
+<p>The test scene runs Terrain3D's MIT-licensed example ocean shader on a finite mesh with calmer waves. It works without installing the Terrain3D plugin. The full terrain clipmap and ocean streaming are outside this test.</p>
+<h3>Connect your own coast</h3>
 <ol><li>Set up your Terrain3D ocean first. In the river Inspector, assign the same ShaderMaterial to <strong>Ocean Material</strong>. The example ships as <code>res://addons/terrain_3d/extras/shaders/M_ocean.tres</code>.</li>
 <li>Use an upright, open river with <strong>Waterfall Enabled</strong> off. Extend the final point out over the ocean. Widen the last green handles to create an estuary.</li>
 <li>Start with <strong>Ocean Blend Length</strong> at 12 local units. Make the overlap at least this long so the fade happens over water. Increase Length Divisions if the transition looks angular. Zero turns off the connection.</li>

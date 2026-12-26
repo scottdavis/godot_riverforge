@@ -1,0 +1,55 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://demo/estuary.gd" id="1"]
+[ext_resource type="Script" path="res://addons/riverforge/river.gd" id="2"]
+[ext_resource type="Material" path="res://demo/terrain3d/M_ocean.tres" id="3"]
+[ext_resource type="Shader" path="res://addons/riverforge/water.gdshader" id="4"]
+
+[sub_resource type="PlaneMesh" id="Sea"]
+size = Vector2(320, 180)
+subdivide_width = 479
+subdivide_depth = 269
+
+[sub_resource type="ShaderMaterial" id="Stream"]
+shader = ExtResource("4")
+shader_parameter/bank_foam_width = 0.0
+shader_parameter/depth_foam_distance = 0.14
+shader_parameter/flow_speed = 0.82
+shader_parameter/clarity_depth = 2.2
+
+[sub_resource type="Curve3D" id="Channel"]
+_data = {
+"points": PackedVector3Array(0,0,0, 0,-0.4,-6, 0,3,42, 0,0.25,5, 0,-0.25,-5, -3,1.8,26, -1,0.18,4, 1,-0.18,-4, 0,1.1,13, 0,0.16,4, 0,-0.16,-4, 0,0.7,2, 0,0,5, 0,0,0, 0,0.7,-13),
+"tilts": PackedFloat32Array(0,0,0,0,0)
+}
+point_count = 5
+
+[node name="Estuary" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Ocean" type="MeshInstance3D" parent="."]
+position = Vector3(0,0,-86)
+mesh = SubResource("Sea")
+material_override = ExtResource("3")
+cast_shadow = 0
+extra_cull_margin = 4.0
+
+[node name="River" type="MeshInstance3D" parent="."]
+script = ExtResource("2")
+curve = SubResource("Channel")
+half_widths = PackedFloat32Array(2.5, 3, 3.6, 4.5, 8)
+length_divisions = 12
+width_divisions = 16
+river_material = SubResource("Stream")
+ocean_material = ExtResource("3")
+ocean_blend_length = 16.0
+
+[node name="Camera" type="Camera3D" parent="."]
+fov = 52.0
+current = true
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-41,-52,0)
+light_color = Color(1,0.89,0.75,1)
+light_energy = 1.3
+shadow_enabled = true

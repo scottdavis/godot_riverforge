@@ -12,6 +12,12 @@ Riverforge was inspired by [Waterways](https://github.com/Arnklit/Waterways) and
 - [Terrain3D ocean integration](https://scottdavis.github.io/godot_riverforge/editor.html#ocean) aligns the last section of an open river with the ocean material's `sea_level`. Assign Terrain3D's `M_ocean.tres` to **Ocean Material** and overlap the shore by **Ocean Blend Length**. The bundled shader fades into the ocean. Terrain3D controls the waves. Call `request_rebuild()` after editing sea level in place.
 - [Underwater shading](https://scottdavis.github.io/godot_riverforge/editor.html#depth) adds camera tint and depth-based absorption. Enable it on RiverforgeWaves and use `depth_at(world_position)` for submersion queries.
 
+### Try the river mouth
+
+Open [demo/estuary.tscn](demo/estuary.tscn) and press **F6**. **Space** toggles blending, **C** cycles views and **[ / ]** adjust sea level. [Compare the 1080p captures](https://scottdavis.github.io/godot_riverforge/editor.html#ocean).
+
+The demo uses [Terrain3D](https://github.com/TokisanGames/Terrain3D) 1.1.0's example ocean shader and a modified material on a finite grid. [MIT license and credits](demo/terrain3d/LICENSE.txt). No Terrain3D installation is required for this scene.
+
 ## Build and run
 
 Install stable Rust and Godot 4.8. From this directory run `cargo build --locked`. Create `addons/riverforge/bin` and copy your platform's library from `target/debug` into it.

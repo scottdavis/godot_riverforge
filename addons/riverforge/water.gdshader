@@ -389,7 +389,11 @@ void fragment() {
 	// Let the existing ocean show through the last section of the ribbon.
 	ALPHA = 1.0;
 	if (!i_basin && i_ocean_span > 0.0) {
-		ALPHA = smoothstep(0.0, i_ocean_span, i_curve_steps - UV.y);
+		float remaining = (i_curve_steps - UV.y) / i_ocean_span;
+		// Fade before wave crests cross the ribbon and soften its widening banks.
+		float edge = min(UV.x, 1.0 - UV.x);
+		ALPHA = smoothstep(0.28, 1.0, remaining);
+		ALPHA *= mix(smoothstep(0.0, 0.24, edge), 1.0, smoothstep(0.7, 1.0, remaining));
 		if (ALPHA < 0.001) { discard; }
 	}
 
