@@ -1,0 +1,11 @@
+[package]
+name = "riverforge"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+godot = { version = "=0.5.6", features = ["api-4-7"] }
