@@ -41,7 +41,7 @@ class Connections extends EditorProperty:
 		panel.add_child(help)
 		panel.add_child(picker)
 		_button(panel, "Connect river", _connect_river)
-		picker.tooltip_text = "Join a snapshot of the nearest end. The basin material covers the entire joined surface."
+		picker.tooltip_text = "Follow the nearest end as the river changes. The basin material covers the entire joined surface."
 		panel.add_child(rows)
 		cancel()
 
@@ -79,8 +79,8 @@ class Connections extends EditorProperty:
 			help.text = "Add a visible RiverforgeRiver in this scene first."
 			return
 		var basin := get_edited_object() as Basin
-		var source := basin.get_node_or_null(picker.get_item_metadata(picker.selected)) as MeshInstance3D
-		if not source or not source.visible:
+		var source := basin.get_node_or_null(picker.get_item_metadata(picker.selected)) as Ribbon
+		if not source or not source.visible or source.has_basin():
 			help.text = "Select a visible river."
 			return
 		var link := basin.snapshot_river(source)
@@ -88,17 +88,19 @@ class Connections extends EditorProperty:
 			help.text = "Use an open, level river at the basin height with an end outside the bank."
 			return
 		var next := basin.connections.duplicate()
-		next.append(link)
-		_edit_links(next, source, false)
+		next.append({"source": link.source})
+		_edit_links(next, false)
 
-	func _disconnect_river(index: int) -> void:
+	func _disconnect_river(path: NodePath) -> void:
 		var basin := get_edited_object() as Basin
 		var next := basin.connections.duplicate()
-		var source := basin.get_node_or_null(next[index].source) as MeshInstance3D
+		var index := next.find_custom(func(item: Dictionary) -> bool: return item.source == path)
+		if index < 0:
+			return
 		next.remove_at(index)
-		_edit_links(next, source, true)
+		_edit_links(next, true)
 
-	func _edit_links(next: Array[Dictionary], source: MeshInstance3D, restore: bool) -> void:
+	func _edit_links(next: Array[Dictionary], restore: bool) -> void:
 		var basin := get_edited_object() as Basin
 		if not restore and not basin.build_candidate(basin.channels, next):
 			help.text = "Cannot join here. Separate the mouths or straighten the approach."
@@ -107,9 +109,6 @@ class Connections extends EditorProperty:
 		history.create_action("Disconnect river" if restore else "Connect river", UndoRedo.MERGE_DISABLE, basin)
 		history.add_do_property(basin, "connections", next)
 		history.add_undo_property(basin, "connections", basin.connections.duplicate())
-		if source:
-			history.add_do_property(source, "visible", restore)
-			history.add_undo_property(source, "visible", source.visible)
 		history.commit_action()
 		_update_property()
 
@@ -151,25 +150,33 @@ class Connections extends EditorProperty:
 		if not _commit(next):
 			_update_property()
 
+	func _refresh_links() -> void:
+		if is_inside_tree() and is_instance_valid(get_edited_object()):
+			_update_property()
+
 	func _update_property() -> void:
 		for child in rows.get_children():
 			rows.remove_child(child)
 			child.queue_free()
 		var basin := get_edited_object() as Basin
+		if not basin.links_updated.is_connected(_refresh_links):
+			basin.links_updated.connect(_refresh_links, CONNECT_DEFERRED)
 		picker.clear()
 		var scene := EditorInterface.get_edited_scene_root()
 		if scene and basin.is_inside_tree():
 			for node in scene.find_children("*", "MeshInstance3D", true, false):
-				if node is Ribbon and node.visible and node.owner == scene and not node.is_ancestor_of(basin):
+				if node is Ribbon and node.visible and not node.has_basin() and node.owner == scene and not node.is_ancestor_of(basin):
 					picker.add_item(str(scene.get_path_to(node)))
 					picker.set_item_metadata(picker.item_count - 1, basin.get_path_to(node))
 		for i in basin.connections.size():
 			var link := basin.connections[i]
-			var port: Vector3 = link.port
+			var source := basin.get_node_or_null(link.source) as Ribbon
+			var profile := basin.snapshot_river(source) if source else {}
+			var port: Vector3 = profile.get("port", Vector3.ZERO)
 			var label := Label.new()
-			label.text = "%s   %s" % ["Inlet" if port.z < 0 else "Outlet", link.source]
+			label.text = "%s   %s" % ["Unavailable" if profile.is_empty() else ("Inlet" if port.z < 0 else "Outlet"), link.source]
 			rows.add_child(label)
-			_button(rows, "Disconnect", _disconnect_river.bind(i))
+			_button(rows, "Disconnect", _disconnect_river.bind(link.source))
 		for i in basin.channels.size():
 			var port := basin.channels[i]
 			var header := Label.new()

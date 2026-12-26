@@ -75,7 +75,7 @@ Enable **Riverforge** under Project Settings ? Plugins (enabled in this demo), a
 
 - **Add inlet** or **Add outlet** starts placement. Click beyond the bank to set the end. Adjust heading, half-width and length in the inspector. **Reverse** swaps the flow direction. Right-click or Escape cancels placement.
 - For an existing open RiverforgeRiver, choose the visible river in the dropdown and press **Connect river**. Use the same elevation as the basin. Riverforge trims the near end, takes its width and direction, and joins the sampled path to the rim with shared vertices. The basin material covers the entire surface.
-- Connecting hides the original node and stores a snapshot. **Disconnect** restores the source. Disconnect before changing the source path or moving either node, then reconnect. Undo and redo work in the editor.
+- Connections are live. Editing a curve, changing widths, moving either node or resizing the basin recalculates the mouth and current. The scene stores the path to the original river. While the basin draws the joined surface, the source keeps its editable curve. **Disconnect**, hiding the basin or deleting it restores the original ribbon. Undo and redo work in the editor. Temporary invalid edits keep the last valid surface. Unloading the source closes its mouth until the river returns.
 
 Up to 32 connections can share one flat mesh. Mouths must have separate banks. Avoid crossing the channels further downstream. Sloping joins, river-to-river intersections and changing water levels are unsupported.
 

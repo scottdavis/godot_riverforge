@@ -30,6 +30,7 @@ func _run_all_tests() -> void:
 		_finish()
 		return
 
+	await _run_case("live_connection", _test_live_connection)
 	await _run_case("connected_ribbon", _test_connected_ribbon)
 	await _run_case("joined_basin", _test_basin)
 	await _run_case("flow_atlas_and_materials", _test_flow_atlas)
@@ -878,3 +879,62 @@ func _test_connected_ribbon() -> void:
 	_expect(basin.snapshot_river(river).is_empty(), CASE, "Accepted mismatched elevations")
 	river.free()
 	basin.free()
+
+func _test_live_connection() -> void:
+	const CASE := "live_connection"
+	var scene := Node3D.new()
+	var basin := preload("res://addons/riverforge/basin.gd").new()
+	basin.name = "Moat"
+	scene.add_child(basin)
+	basin.owner = scene
+	var source := RiverType.new()
+	source.name = "Inlet"
+	scene.add_child(source)
+	source.owner = scene
+	source.curve = Curve3D.new()
+	source.curve.add_point(Vector3(24, 0, 0))
+	source.curve.add_point(Vector3(8, 0, 0))
+	source.half_widths = PackedFloat32Array([1, 1])
+	basin.connections = [{"source": NodePath("../Inlet")}]
+	root.add_child(scene)
+	for i in 3: await process_frame
+	_expect(source.mesh == null and basin.mesh.get_aabb().end.x > 23.9, CASE, "Mount order or duplicate geometry")
+	source.curve.set_point_position(0, Vector3(30, 0, 0))
+	source.half_widths = PackedFloat32Array([2, 2])
+	for i in 3: await process_frame
+	_expect_approx(basin.mesh.get_aabb().end.x, 30, 0.01, CASE, "Curve edit")
+	_expect(basin.mesh.get_faces().has(Vector3(30, 0, 2)), CASE, "Width edit")
+	basin.outer_radius = 15
+	for i in 2: await process_frame
+	_expect_approx(basin.mesh.get_aabb().position.x, -15, 0.01, CASE, "Retrim after radius change")
+	var valid := basin.mesh
+	source.position.y = 2
+	for i in 3: await process_frame
+	_expect(basin.mesh == valid and not basin._get_configuration_warnings().is_empty(), CASE, "Transient invalid edit")
+	source.position = Vector3(3, 0, 0)
+	for i in 3: await process_frame
+	_expect_approx(basin.mesh.get_aabb().end.x, 33, 0.01, CASE, "Transform recovery")
+	basin.hide()
+	_expect(source.mesh != null, CASE, "Hidden basin orphaned source")
+	basin.show()
+	source.name = "Renamed"
+	for i in 3: await process_frame
+	_expect(basin.connections[0].source == NodePath("../Renamed"), CASE, "Rename")
+	scene.remove_child(source)
+	for i in 3: await process_frame
+	_expect_approx(basin.mesh.get_aabb().end.x, 15, 0.01, CASE, "Unloaded mouth")
+	scene.add_child(source)
+	source.owner = scene
+	for i in 3: await process_frame
+	_expect_approx(basin.mesh.get_aabb().end.x, 33, 0.01, CASE, "Remounted source")
+	var packed := PackedScene.new()
+	_expect(packed.pack(scene) == OK, CASE, "Pack scene")
+	basin.free()
+	_expect(source.mesh != null and source.river_changed.get_connections().is_empty(), CASE, "Delete cleanup")
+	scene.free()
+	var loaded := packed.instantiate()
+	root.add_child(loaded)
+	for i in 3: await process_frame
+	var restored := loaded.get_node("Moat") as MeshInstance3D
+	_expect_approx(restored.mesh.get_aabb().end.x, 33, 0.01, CASE, "Saved live link")
+	loaded.free()

@@ -34,20 +34,27 @@ extends MeshInstance3D
 		basin_material = value
 		_schedule()
 
-## Snapshots are stored in basin space, so loading a scene never depends on
-## a sibling finishing its own mesh generation first.
+const Ribbon = preload("res://addons/riverforge/river.gd")
+
+## Persist paths only. Old scene snapshots are upgraded without resolving
+## any nodes until the basin and its siblings have entered the tree.
 @export_storage var connections: Array[Dictionary] = []:
 	set(value):
-		connections = value
+		var paths: Array[Dictionary] = []
+		for link in value:
+			paths.append({"source": NodePath(link.get("source", ""))})
+		connections = paths
 		_schedule()
 
 
-func snapshot_river(river: MeshInstance3D) -> Dictionary:
-	if not river.is_inside_tree() or not river.mesh or not river.mesh.get_surface_count():
+func snapshot_river(river: Ribbon) -> Dictionary:
+	if not river or not river.is_inside_tree() or not river.profile_mesh():
 		return {}
 	var columns := clampi(int(river.get("width_divisions")), 1, 64) + 1
-	var positions: PackedVector3Array = river.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	if positions.size() % columns != 0 or positions.size() > columns * 8192:
+	var positions: PackedVector3Array = river.profile_mesh().surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	if positions.size() % columns != 0:
+		return {}
+	if is_zero_approx(global_basis.determinant()):
 		return {}
 	var transform_to_basin := global_transform.affine_inverse() * river.global_transform
 	var samples := PackedVector3Array()
@@ -76,6 +83,11 @@ func snapshot_river(river: MeshInstance3D) -> Dictionary:
 	if start >= samples.size():
 		return {}
 	samples = samples.slice(start)
+	if samples.size() > 4096:
+		var reduced := PackedVector3Array()
+		for i in 4096:
+			reduced.append(samples[roundi(i * (samples.size() - 1.0) / 4095.0)])
+		samples = reduced
 	var first := samples[0]
 	var port := Vector3(rad_to_deg(atan2(first.y, first.x)), first.z, -1 if incoming else 1)
 	return {"port": port, "samples": samples, "source": get_path_to(river)}
@@ -88,11 +100,22 @@ func build_candidate(straight: PackedVector3Array, links: Array[Dictionary]) -> 
 	var ports := straight.duplicate()
 	var profiles: Array[PackedVector3Array] = []
 	for link in links:
-		ports.append(link.port)
-		profiles.append(link.samples)
+		var source := get_node_or_null(link.source) as Ribbon
+		if not source or not source.is_inside_tree():
+			continue
+		var profile := snapshot_river(source)
+		if profile.is_empty():
+			return null
+		ports.append(profile.port)
+		profiles.append(profile.samples)
 	return builder.call(&"build_basin", inner_radius, outer_radius, segments, ports, circulation, texture_scale, profiles) as ArrayMesh
 
 
+# No per-frame polling. The scene tree is watched for arrivals only while
+# a referenced river is missing, e.g. during streamed unload/remount.
+signal links_updated
+var _displayed: Array = []
+var _sources: Dictionary = {}
 var _queued := false
 var _problem := ""
 
@@ -117,11 +140,89 @@ func _flush() -> void:
 		rebuild()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and not connections.is_empty():
+		_schedule()
+
+
 func _ready() -> void:
+	set_notify_transform(true)
+	if not visibility_changed.is_connected(_refresh_display):
+		visibility_changed.connect(_refresh_display)
 	rebuild()
 
 
+func _source_added(node: Node) -> void:
+	if node is Ribbon and _sources.has(get_path_to(node)):
+		_schedule()
+
+
+func _renamed(_node: Node) -> void:
+	var changed := false
+	for link in connections:
+		if not is_instance_valid(_sources.get(link.source)):
+			continue
+		var source := _sources.get(link.source) as Ribbon
+		if is_instance_valid(source) and source.is_inside_tree():
+			var path := get_path_to(source)
+			if path != link.source:
+				link.source = path
+				changed = true
+	if changed:
+		_schedule()
+
+
+func _unbind() -> void:
+	for path: NodePath in _sources:
+		if not is_instance_valid(_sources[path]):
+			continue
+		var source := _sources[path] as Ribbon
+		if source.river_changed.is_connected(_schedule):
+			source.river_changed.disconnect(_schedule)
+			source.tree_exited.disconnect(_schedule)
+	_sources.clear()
+	var tree := get_tree()
+	if tree.node_added.is_connected(_source_added):
+		tree.node_added.disconnect(_source_added)
+	if tree.node_renamed.is_connected(_renamed):
+		tree.node_renamed.disconnect(_renamed)
+
+
+func _bind() -> bool:
+	_unbind()
+	var missing := false
+	for link in connections:
+		var path: NodePath = link.source
+		if _sources.has(path):
+			continue
+		var source := get_node_or_null(path) as Ribbon
+		_sources[path] = source
+		if not source or not source.is_inside_tree():
+			missing = true
+			continue
+		source.river_changed.connect(_schedule)
+		source.tree_exited.connect(_schedule)
+	if missing:
+		get_tree().node_added.connect(_source_added)
+	if not connections.is_empty():
+		get_tree().node_renamed.connect(_renamed)
+	return missing
+
+
+func _refresh_display() -> void:
+	var desired: Array = _sources.values() if is_visible_in_tree() and mesh else []
+	for old in _displayed:
+		if is_instance_valid(old) and not desired.has(old):
+			old.release_from(self)
+	for source in desired:
+		if is_instance_valid(source) and not source.has_basin():
+			source.display_in(self)
+	_displayed = desired
+
+
 func _exit_tree() -> void:
+	_unbind()
+	_refresh_display()
 	_queued = false
 	request_ready()
 
@@ -130,20 +231,25 @@ func rebuild() -> void:
 	if not is_inside_tree():
 		return
 	_queued = false
-	mesh = null
-	if not ClassDB.class_exists(&"RiverforgeBasinBuilder"):
-		_problem = "Install a Riverforge native library with basin support."
+	var missing := _bind()
+	var candidate := build_candidate(channels, connections)
+	if not candidate:
+		# Keep the last valid surface while a control point is in flight.
+		_problem = "Check the river profile, elevation, basin dimensions and mouth spacing."
+		if not ClassDB.class_exists(&"RiverforgeBasinBuilder"):
+			_problem = "Install a Riverforge native library with basin support."
+		if connections.is_empty():
+			mesh = null
 	else:
-		mesh = build_candidate(channels, connections)
-		if mesh == null:
-			_problem = "Check radius, channel dimensions and overlapping mouths."
-		else:
-			_problem = ""
-			var surface := basin_material.duplicate() as ShaderMaterial if basin_material else ShaderMaterial.new()
-			if surface.shader == null:
-				surface.shader = preload("res://addons/riverforge/water.gdshader")
-			surface.set_shader_parameter(&"i_basin", true)
-			surface.set_shader_parameter(&"i_valid_flowmap", false)
-			surface.set_shader_parameter(&"i_curve_steps", 1.0)
-			mesh.surface_set_material(0, surface)
+		_problem = "A connected river is missing. Its mouth will return when it loads." if missing else ""
+		var surface := basin_material.duplicate() as ShaderMaterial if basin_material else ShaderMaterial.new()
+		if surface.shader == null:
+			surface.shader = preload("res://addons/riverforge/water.gdshader")
+		surface.set_shader_parameter(&"i_basin", true)
+		surface.set_shader_parameter(&"i_valid_flowmap", false)
+		surface.set_shader_parameter(&"i_curve_steps", 1.0)
+		candidate.surface_set_material(0, surface)
+		mesh = candidate
+	_refresh_display()
 	update_configuration_warnings()
+	links_updated.emit()

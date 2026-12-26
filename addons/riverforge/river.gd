@@ -4,6 +4,9 @@ extends MeshInstance3D
 
 ## Procedural river ribbon mesh node backed by the native RiverforgeBuilder GDExtension.
 
+## Emitted after a mesh change (including invalidation) or a world transform edit.
+signal river_changed
+
 const BUILDER_CLASS_NAME: StringName = &"RiverforgeBuilder"
 const BUILD_MESH_METHOD: StringName = &"build_mesh"
 
@@ -92,6 +95,26 @@ static func is_builder_available() -> bool:
 
 
 var _problem := ""
+var _profile_mesh: ArrayMesh
+var _basin: Node3D
+
+
+func profile_mesh() -> ArrayMesh:
+	return _profile_mesh
+
+
+func has_basin() -> bool:
+	return is_instance_valid(_basin)
+
+
+func display_in(basin: Node3D) -> void:
+	_basin = basin
+	mesh = null if has_basin() else _profile_mesh
+
+
+func release_from(basin: Node3D) -> void:
+	if _basin == basin:
+		display_in(null)
 
 
 func _validate_property(property: Dictionary) -> void:
@@ -103,7 +126,13 @@ func _get_configuration_warnings() -> PackedStringArray:
 	return PackedStringArray([_problem]) if not _problem.is_empty() else PackedStringArray()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+		river_changed.emit()
+
+
 func _enter_tree() -> void:
+	set_notify_transform(true)
 	_connect_curve_signal()
 	if _ready_called and _dirty:
 		_schedule_rebuild()
@@ -212,8 +241,10 @@ func _rebuild_now() -> void:
 	_build_count += 1
 	var previous := _problem
 	_problem = "Check the curve for collapsed segments, vertical slopes or invalid sampling dimensions."
-	mesh = _build_river_mesh()
-	if mesh != null:
+	_profile_mesh = _build_river_mesh()
+	mesh = null if has_basin() else _profile_mesh
+	river_changed.emit()
+	if _profile_mesh != null:
 		_problem = ""
 	if previous != _problem:
 		update_configuration_warnings()
