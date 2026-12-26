@@ -6,4 +6,4 @@ reloadable = false
 [libraries]
 windows.x86_64 = "res://addons/riverforge/bin/riverforge.dll"
 linux.x86_64 = "res://addons/riverforge/bin/libriverforge.so"
-macos = "res://addons/riverforge/bin/libriverforge.dylib"
+macos.arm64 = "res://addons/riverforge/bin/libriverforge.dylib"

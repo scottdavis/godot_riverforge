@@ -19,7 +19,7 @@ const MAX_SEGMENT_SUBSTEPS: int = 64
 static var _warned_missing_builder: bool = false
 
 ## Centerline curve defining the river path. Closed loops are authored with an
-## explicit duplicate endpoint matching the first control point.
+## explicit duplicate endpoint or Curve3D.closed.
 @export var curve: Curve3D = null:
 	set(value):
 		if curve == value:
@@ -65,6 +65,18 @@ var _build_count: int = 0
 ## Returns true if the native RiverforgeBuilder GDExtension class is loaded.
 static func is_builder_available() -> bool:
 	return ClassDB.class_exists(BUILDER_CLASS_NAME) and ClassDB.can_instantiate(BUILDER_CLASS_NAME)
+
+
+var _problem := ""
+
+
+func _validate_property(property: Dictionary) -> void:
+	if property.name == &"mesh":
+		property.usage = PROPERTY_USAGE_NONE
+
+
+func _get_configuration_warnings() -> PackedStringArray:
+	return PackedStringArray([_problem]) if not _problem.is_empty() else PackedStringArray()
 
 
 func _enter_tree() -> void:
@@ -174,22 +186,34 @@ func _rebuild_now() -> void:
 	_dirty = false
 	_rebuild_queued = false
 	_build_count += 1
+	var previous := _problem
+	_problem = "Check the curve for collapsed segments, vertical slopes or invalid sampling dimensions."
 	mesh = _build_river_mesh()
+	if mesh != null:
+		_problem = ""
+	if previous != _problem:
+		update_configuration_warnings()
+		if not Engine.is_editor_hint() and not _problem.is_empty():
+			push_warning(_problem)
 
 
 func _build_river_mesh() -> ArrayMesh:
 	if curve == null:
+		_problem = "Assign a Curve3D."
 		return null
 
 	var point_count: int = curve.point_count
 	if point_count < 2:
+		_problem = "Add at least two curve points."
 		return null
 	if half_widths.size() != point_count:
+		_problem = "Supply one half-width per curve point."
 		return null
 
 	for i: int in range(point_count):
 		var w: float = half_widths[i]
 		if not is_finite(w) or w <= 0.0:
+			_problem = "Half-widths must be positive and finite."
 			return null
 		if not curve.get_point_position(i).is_finite():
 			return null
@@ -203,15 +227,31 @@ func _build_river_mesh() -> ArrayMesh:
 				and curve.get_point_in(i).is_zero_approx() and curve.get_point_out(i - 1).is_zero_approx():
 			return null
 
-	var baked_length: float = curve.get_baked_length()
+	var path := curve
+	var widths := half_widths
+	var repeated := path.get_point_position(0).is_equal_approx(path.get_point_position(point_count - 1))
+	if repeated and not is_equal_approx(widths[0], widths[point_count - 1]):
+		_problem = "Repeat the first half-width at the loop seam."
+		return null
+	if path.closed:
+		# Normalize both loop representations without editing the shared curve.
+		path = curve.duplicate() as Curve3D
+		path.closed = false
+		if not repeated:
+			path.add_point(path.get_point_position(0), path.get_point_in(0))
+			widths = half_widths.duplicate()
+			widths.append(widths[0])
+			point_count += 1
+
+	var baked_length: float = path.get_baked_length()
 	if not is_finite(baked_length) or baked_length < MIN_CURVE_LENGTH:
 		return null
 
-	var control_distances: PackedFloat32Array = _compute_control_point_distances(curve, baked_length)
+	var control_distances: PackedFloat32Array = _compute_control_point_distances(path, baked_length)
 	if control_distances.size() != point_count:
 		return null
 
-	var avg_half_width: float = _compute_average_half_width(control_distances, half_widths, baked_length)
+	var avg_half_width: float = _compute_average_half_width(control_distances, widths, baked_length)
 	if not is_finite(avg_half_width) or avg_half_width <= 0.0:
 		return null
 
@@ -247,8 +287,8 @@ func _build_river_mesh() -> ArrayMesh:
 	if sampled_points.resize(rows) != OK or sampled_widths.resize(rows) != OK:
 		return null
 
-	var first_pos: Vector3 = curve.get_point_position(0)
-	var last_pos: Vector3 = curve.get_point_position(point_count - 1)
+	var first_pos: Vector3 = path.get_point_position(0)
+	var last_pos: Vector3 = path.get_point_position(point_count - 1)
 	var is_closed_loop: bool = first_pos.is_equal_approx(last_pos)
 
 	var last_row: int = rows - 1
@@ -264,24 +304,24 @@ func _build_river_mesh() -> ArrayMesh:
 		if row_idx == 0:
 			dist = 0.0
 			sample_pos = first_pos
-			sample_width = half_widths[0]
+			sample_width = widths[0]
 		elif row_idx == last_row:
 			dist = baked_length
 			sample_pos = first_pos if is_closed_loop else last_pos
-			sample_width = half_widths[point_count - 1]
+			sample_width = widths[point_count - 1]
 		else:
 			dist = baked_length * (float(row_idx) * inv_last_row)
-			sample_pos = curve.sample_baked(dist, false)
+			sample_pos = path.sample_baked(dist, false)
 			while seg < last_seg and dist > control_distances[seg + 1]:
 				seg += 1
 			var d0: float = control_distances[seg]
 			var d1: float = control_distances[seg + 1]
 			var span: float = d1 - d0
 			if span <= 1.0e-6:
-				sample_width = half_widths[seg + 1]
+				sample_width = widths[seg + 1]
 			else:
 				var alpha: float = clampf((dist - d0) / span, 0.0, 1.0)
-				sample_width = lerpf(half_widths[seg], half_widths[seg + 1], alpha)
+				sample_width = lerpf(widths[seg], widths[seg + 1], alpha)
 
 		if not sample_pos.is_finite() or not is_finite(sample_width) or sample_width <= 0.0:
 			return null
@@ -291,6 +331,7 @@ func _build_river_mesh() -> ArrayMesh:
 
 	var builder: RefCounted = _get_or_create_builder()
 	if builder == null:
+		_problem = "Install the Riverforge native library for this platform."
 		return null
 
 	var built: Variant = builder.call(

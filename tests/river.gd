@@ -14,6 +14,10 @@ func _initialize() -> void:
 
 
 func _run_all_tests() -> void:
+	create_timer(60.0, true, false, true).timeout.connect(func() -> void:
+		printerr("Riverforge test timeout")
+		quit(1)
+	)
 	await process_frame
 	print("RiverforgeRiver test suite starting...")
 
@@ -26,6 +30,7 @@ func _run_all_tests() -> void:
 		_finish()
 		return
 
+	await _run_case("mounted_scene_and_closed_curve", _test_mounted_loop)
 	await _run_case("pre_ready_no_generation", _test_pre_ready_no_generation)
 	await _run_case("late_assignment_and_coalescing", _test_late_assignment_and_coalescing)
 	await _run_case("live_edits_and_immutability", _test_live_edits_and_immutability)
@@ -702,3 +707,30 @@ func _test_circular_moat_17_points() -> void:
 
 	_cleanup_node(river)
 	_expect(moat_curve.changed.get_connections().is_empty(), ctx, "moat curve.changed must disconnect on unload")
+
+
+func _test_mounted_loop() -> void:
+	var ctx := "mounted_scene_and_closed_curve"
+	var river := RiverType.new()
+	var path := _make_circular_moat_curve(20.0, 8)
+	path.set_point_in(0, path.get_point_in(8))
+	path.remove_point(8)
+	path.closed = true
+	river.curve = path
+	river.half_widths = PackedFloat32Array([1, 2, 3, 2, 1, 2, 3, 2])
+	root.add_child(river)
+	var scene := PackedScene.new()
+	_expect(scene.pack(river) == OK, ctx, "pack mounted loop")
+	var copy := scene.instantiate() as RiverType
+	_expect(copy.mesh == null, ctx, "generated mesh was serialized")
+	_expect(copy.curve.closed and copy.curve.point_count == 8, ctx, "authored closed curve changed")
+	root.add_child(copy)
+	var buffers := _validate_mesh_buffers(copy.mesh, ctx)
+	if not buffers.is_empty():
+		var verts: PackedVector3Array = buffers["verts"]
+		var stride := copy.width_divisions + 1
+		for i in stride:
+			_expect(verts[i].is_equal_approx(verts[verts.size() - stride + i]), ctx, "loop seam")
+		_expect_approx(verts[0].distance_to(verts[stride - 1]), 2.0, 0.01, ctx, "first width")
+	_cleanup_node(copy)
+	_cleanup_node(river)

@@ -36,6 +36,7 @@ impl RiverforgeBuilder {
             columns.try_into().ok()?,
             steps,
         )
+        .inspect_err(|err| godot_warn!("Riverforge: {err}"))
         .ok()?;
         let vectors = |v: Vec<[f32; 3]>| -> PackedVector3Array {
             v.into_iter()
@@ -64,6 +65,6 @@ impl RiverforgeBuilder {
         );
         let mut mesh = ArrayMesh::new_gd();
         mesh.add_surface_from_arrays(PrimitiveType::TRIANGLES, &arrays);
-        Some(mesh)
+        (mesh.get_surface_count() == 1).then_some(mesh)
     }
 }
