@@ -4,6 +4,8 @@
 
 A Rust GDExtension for turning Godot 4.8 curves into variable-width river and lava meshes. Press **Space** in the demo to switch between flowing water and molten lava over the same riverbed. Launch with `godot -- --lava` to start with lava.
 
+Riverforge was inspired by [Waterways](https://github.com/Arnklit/Waterways) and its approach to shaping rivers with curves in Godot.
+
 ## Build and run
 
 Install stable Rust and Godot 4.8. From this directory run `cargo build --locked`. Create `addons/riverforge/bin` and copy your platform's library from `target/debug` into it.
