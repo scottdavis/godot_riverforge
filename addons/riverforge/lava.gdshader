@@ -34,6 +34,7 @@ uniform float crust_swell : hint_range(0.0, 0.5, 0.005) = 0.0;
 group_uniforms Flowmap;
 uniform bool i_valid_flowmap = false;
 uniform bool i_basin = false;
+uniform float i_fall_duration = 0.0;
 uniform int i_uv2_sides = 1;
 uniform float i_curve_steps = 1.0;
 uniform sampler2D i_flowmap : hint_default_black, filter_linear, repeat_disable;
@@ -304,6 +305,23 @@ void fragment() {
 
 		field = mix(f0, f1, blend);
 		rock_detail = mix(rd0, rd1, blend);
+	} else if (i_fall_duration > 0.0 && COLOR.g > 0.0) {
+		// Equal increments of red cover increasing distances down the parabola.
+		// At the default speed a crust patch traverses the drop in i_fall_duration.
+		float flight = COLOR.r * i_fall_duration;
+		float clock = TIME * (flow_speed / 0.16);
+		vec2 crust = vec2(UV.x, (flight - clock) * 0.32);
+		vec2 magma = vec2(UV.x, (flight - clock) * 0.44);
+		field = sample_lava_field(crust, magma, bank_cool, jitter_t, rock_detail);
+		// Crossfade samples at the lip and runout. Interpolating scroll rates
+		// instead would stretch the pattern more every second.
+		if (COLOR.g < 1.0) {
+			float detail = 0.5;
+			vec2 offset = flow_vec * TIME * flow_speed;
+			vec4 river = sample_lava_field(UV - offset, UV - offset * 1.38, bank_cool, jitter_t, detail);
+			field = mix(river, field, COLOR.g);
+			rock_detail = mix(detail, rock_detail, COLOR.g);
+		}
 	} else {
 		float travel = TIME * flow_speed;
 		vec2 crust_uv = UV - flow_vec * travel;

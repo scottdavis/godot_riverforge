@@ -128,6 +128,26 @@ func _run() -> void:
 	print("Animated waterfall samples ", changed, " / 2500")
 	if not river.mesh or changed < 100:
 		failed = true
+	# Isolate transport from flicker and procedural crust deformation.
+	var lava := ShaderMaterial.new()
+	lava.shader = preload("res://addons/riverforge/lava.gdshader")
+	lava.set_shader_parameter("heat_pulse_strength", 0.0)
+	lava.set_shader_parameter("churn_speed", 0.0)
+	river.river_material = lava
+	for speed in [0.0, 0.16]:
+		lava.set_shader_parameter("flow_speed", speed)
+		river.request_rebuild()
+		first = await _capture(Color.BLACK)
+		await create_timer(0.25).timeout
+		later = await _capture(Color.BLACK)
+		changed = 0
+		for y in range(80, 280, 4):
+			for x in range(220, 420, 4):
+				if absf(first.get_pixel(x, y).r - later.get_pixel(x, y).r) > 0.02:
+					changed += 1
+		print("Lava fall at speed ", speed, " changed ", changed, " / 2500")
+		if (speed == 0.0 and changed > 5) or (speed > 0.0 and changed < 100):
+			failed = true
 	quit(1 if failed else 0)
 
 

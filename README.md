@@ -107,6 +107,8 @@ The default is water. Assign a ShaderMaterial using `lava.gdshader` to `basin_ma
 
 ## Waterfalls
 
+For a lavafall, assign a ShaderMaterial using `lava.gdshader` to **River Material** and set **Impact Mist** to zero to remove water spray. The crust accelerates down the curve. At the default `flow_speed` of 0.16, it crosses the drop in the calculated flight time. Zero stops the flow. Set `churn_speed` and `heat_pulse_strength` to zero as well for a still surface.
+
 Press **W** in the demo, or launch with `godot -- --waterfall`. Select a RiverforgeRiver and open **Waterfall** in the inspector. Click **Pick waterfall on curve**, then click the numbered lip and a lower downstream landing in the 3D view. The selection is one undoable edit. You can also choose the two points from the inspector dropdowns.
 
 ```gdscript

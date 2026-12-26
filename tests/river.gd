@@ -983,6 +983,8 @@ func _test_waterfall() -> void:
 		await process_frame
 		var applied := fall.mesh.surface_get_material(0) as ShaderMaterial
 		_expect(applied.shader == custom.shader, CASE, "Custom shader replaced")
+		var drop := fall.curve.get_point_position(1).y - fall.curve.get_point_position(2).y
+		_expect(is_equal_approx(applied.get_shader_parameter("i_fall_duration"), sqrt(2.0 * drop / 9.81)), CASE, "Lava flight time")
 		fall.waterfall_end = 1
 		await process_frame
 		_expect(fall.mesh == null, CASE, "Invalid span accepted")
