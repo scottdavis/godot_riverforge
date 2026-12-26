@@ -3,7 +3,10 @@ extends EditorPlugin
 
 const Ribbon = preload("res://addons/riverforge/river.gd")
 const Basin = preload("res://addons/riverforge/basin.gd")
+const CurveGizmo = preload("res://addons/riverforge/curve_gizmo.gd")
 var inspector := FlowInspector.new()
+var curve_gizmo: CurveGizmo = null
+var _selected_rivers: Array[Ribbon] = []
 var placing: Connections
 var picking: Ribbon
 var camera_view: Camera3D
@@ -215,11 +218,43 @@ class Connections extends EditorProperty:
 func _enter_tree() -> void:
 	inspector.plugin = self
 	add_inspector_plugin(inspector)
+	curve_gizmo = CurveGizmo.new(self)
+	add_node_3d_gizmo_plugin(curve_gizmo)
+	var selection: EditorSelection = EditorInterface.get_selection()
+	if selection != null and not selection.selection_changed.is_connected(_on_selection_changed):
+		selection.selection_changed.connect(_on_selection_changed)
+	_on_selection_changed()
 
 
 func _exit_tree() -> void:
+	_stop_pick()
+	var selection: EditorSelection = EditorInterface.get_selection()
+	if selection != null and selection.selection_changed.is_connected(_on_selection_changed):
+		selection.selection_changed.disconnect(_on_selection_changed)
+	if curve_gizmo != null:
+		remove_node_3d_gizmo_plugin(curve_gizmo)
+		curve_gizmo.clear_plugin()
+		curve_gizmo = null
+	_selected_rivers.clear()
 	remove_inspector_plugin(inspector)
 	inspector.plugin = null
+
+
+func _on_selection_changed() -> void:
+	var previous: Array[Ribbon] = _selected_rivers
+	var current: Array[Ribbon] = []
+	var selection: EditorSelection = EditorInterface.get_selection()
+	if selection != null:
+		for node: Node in selection.get_selected_nodes():
+			if node is Ribbon:
+				current.append(node as Ribbon)
+	_selected_rivers = current
+	for river: Ribbon in previous:
+		if is_instance_valid(river) and river.is_inside_tree() and river not in current:
+			river.update_gizmos()
+	for river: Ribbon in current:
+		if is_instance_valid(river) and river.is_inside_tree():
+			river.update_gizmos()
 
 
 func _handles(object: Object) -> bool:
@@ -229,6 +264,10 @@ func _handles(object: Object) -> bool:
 func _edit(object: Object) -> void:
 	if object != picking:
 		_stop_pick()
+	if object is Ribbon:
+		var river: Ribbon = object as Ribbon
+		if river.is_inside_tree():
+			river.update_gizmos()
 
 
 func pick_fall(river: Ribbon) -> void:
@@ -237,6 +276,8 @@ func pick_fall(river: Ribbon) -> void:
 		return
 	picking = river
 	lip = -1
+	if curve_gizmo != null:
+		curve_gizmo.set_suppressed_river(river)
 	camera_view = EditorInterface.get_editor_viewport_3d(0).get_camera_3d()
 	update_overlays()
 
@@ -244,7 +285,10 @@ func pick_fall(river: Ribbon) -> void:
 func _stop_pick() -> void:
 	picking = null
 	lip = -1
-	update_overlays()
+	if curve_gizmo != null:
+		curve_gizmo.set_suppressed_river(null)
+	if is_inside_tree():
+		update_overlays()
 
 
 func _forward_3d_draw_over_viewport(overlay: Control) -> void:
@@ -253,7 +297,7 @@ func _forward_3d_draw_over_viewport(overlay: Control) -> void:
 	var font := ThemeDB.fallback_font
 	var title := "Pick the lip" if lip < 0 else "Pick a lower point downstream"
 	overlay.draw_rect(Rect2(14, 44, 360, 36), Color(0.03, 0.07, 0.11, 0.9))
-	overlay.draw_string(font, Vector2(26, 68), title + "    ?    Esc cancels")
+	overlay.draw_string(font, Vector2(26, 68), title + "    /    Esc cancels")
 	for i in picking.curve.point_count:
 		var point := picking.to_global(picking.curve.get_point_position(i))
 		if camera_view.is_position_behind(point):

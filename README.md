@@ -18,6 +18,8 @@ CI produces separate archives for each platform. The Mac build is unsigned and h
 
 Open `project.godot` in the editor and press F5. To use Riverforge elsewhere, copy the whole `addons/riverforge` directory, including the matching native library, into your project before opening it.
 
+[Editor workshop with gizmo video and screenshots](https://scottdavis.github.io/godot_riverforge/editor.html)
+
 For an editable example open [the editor garden](demo/editor_garden.tscn). Select **Moat**, choose **NorthFork**, and press **Connect river**. The scene also has a separate waterfall and a meandering river. Frame any selected node with **F** in the 3D viewport.
 
 ## Create a river
@@ -37,7 +39,7 @@ add_child(river)
 
 Each width is the distance from the centerline to one bank, in local units. This example widens from four to six units. The U coordinate crosses the river and V increases downstream. Use `river_material` for automatic shader parameters. An inherited `material_override` takes priority and bypasses these bindings. For a loop set `path.closed = true` or repeat both the first point and its width at the end. Generated meshes rebuild on mount and are excluded from saved scenes.
 
-Author the curve in code or assign a Curve3D resource in the inspector. The node has no Path3D editing gizmo. Keep widths smaller than the local bend radius to prevent the banks overlapping. Increase length divisions to capture narrow width changes. Use waterfall mode for vertical drops. Avoid abrupt reversals. Only call the native builder on the main thread.
+Author the curve in code or assign a Curve3D resource in the inspector. With the Riverforge plugin enabled, select the river in 3D. Drag white circles to move points (Shift for height), amber and pink diamonds to shape incoming and outgoing tangents, and green squares to widen both banks. Keep widths smaller than the local bend radius to prevent the banks overlapping. Increase length divisions to capture narrow width changes. Use waterfall mode for vertical drops. Avoid abrupt reversals. Only call the native builder on the main thread.
 
 ## Materials and flow maps
 

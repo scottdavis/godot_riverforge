@@ -288,6 +288,8 @@ func _rebuild_now() -> void:
 		notify_property_list_changed()
 	mesh = null if has_basin() else _profile_mesh
 	river_changed.emit()
+	if Engine.is_editor_hint() and is_inside_tree():
+		update_gizmos()
 	if _profile_mesh != null:
 		_problem = ""
 	if previous != _problem:
