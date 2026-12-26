@@ -1,6 +1,6 @@
 # Godot Riverforge
 
-[Illustrated setup and field guide](https://scottdavis.github.io/godot_riverforge/) | [Live connections](https://scottdavis.github.io/godot_riverforge/#connections) | [Waterfalls](https://scottdavis.github.io/godot_riverforge/#falls)
+[Illustrated setup and field guide](https://scottdavis.github.io/godot_riverforge/) | [GDScript and shaders](https://scottdavis.github.io/godot_riverforge/examples.html) | [Live connections](https://scottdavis.github.io/godot_riverforge/#connections) | [Waterfalls](https://scottdavis.github.io/godot_riverforge/#falls)
 
 A Rust GDExtension for turning Godot 4.8 curves into variable-width river and lava meshes. Press **Space** in the demo to switch between flowing water and molten lava over the same riverbed. Launch with `godot -- --lava` to start with lava.
 
