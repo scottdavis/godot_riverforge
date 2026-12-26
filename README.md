@@ -106,6 +106,8 @@ The prototype supports one drop per open river, including a vertical drop. Leave
 
 ## Wind and buoyancy
 
+Run `godot --script res://demo/buoyancy.gd` to see the [raft and buoy](https://scottdavis.github.io/godot_riverforge/#waves) move against a fixed gauge.
+
 Add a `RiverforgeWaves` child to a water ribbon or basin. Set `wind` to the world XZ wind velocity in metres per second. The included water shader replaces its UV swell with the physics-driven wave when the child is present. Wave crests taper to zero at the banks.
 
 ```gdscript

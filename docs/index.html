@@ -13,6 +13,9 @@ section,footer{border-top:1px solid #314044;padding:3rem 0}.intro{padding:3rem 0
 figure{margin:1.6rem 0}video{background:#13282d;aspect-ratio:16/9}figcaption a{white-space:nowrap}.jump{display:flex;gap:.7rem;flex-wrap:wrap;margin:1.3rem 0}.jump a{padding:.45rem .9rem;border:1px solid #365958;border-radius:6px;text-decoration:none}.jump a:first-child{background:#94e5ce;color:#0b181c;font-weight:650}a:hover{filter:brightness(1.16)}.grid figure{margin:1rem 0}video,img{display:block;width:100%;border-radius:10px}figcaption,footer{color:#aac1c4;font-size:.9rem}figcaption{padding:.65rem 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:2rem;align-items:center}.grid>*{min-width:0}
 code{color:#f9cc99;font-size:.92em}pre{padding:1.3rem;background:#13282d;border-radius:10px;overflow:auto;line-height:1.55;font-size:15px}pre code{color:#aff1db}ol{padding-left:1.3rem}details{border-left:2px solid #49796e;padding-left:1rem}summary{cursor:pointer;color:#94e5ce} @media(max-width:800px){.grid{display:block}nav{gap:1rem}section{padding:2rem 0}.intro{padding:2rem 0 1rem}}
 </style>
+<link rel="stylesheet" href="syntax.css">
+<script defer data-manual src="vendor/prism.min.js"></script>
+<script defer src="syntax.js"></script>
 </head>
 <body id="top">
 <header><nav aria-label="Guide"><a href="#top">≈ Riverforge</a><a href="#install">Install</a><a href="#river">Rivers</a><a href="#connections">Connections</a><a href="#falls">Waterfalls</a><a href="#materials">Shaders</a><a href="#waves">Wind</a><a href="examples.html">Code</a><a href="https://github.com/scottdavis/godot_riverforge">GitHub ↗</a></nav></header>
@@ -79,8 +82,8 @@ waves.wind = Vector2(8.0, 0.0)
 waves.wavelength = 12.0
 waves.max_height = 0.22
 river.add_child(waves)</code></pre>
-
-<p>Sample under a float each physics tick. For joined rivers, attach the wave node to the basin that draws the mesh. An empty result means the query missed the surface, including the island in a moat.</p>
+<figure><video aria-label="Watch the raft and buoy rise against the marks on the fixed post." controls playsinline muted loop preload="none" poster="media/buoyancy.jpg" src="media/buoyancy.mp4"></video><figcaption>Watch the raft and buoy rise against the marks on the fixed post. <a href="media/buoyancy.mp4">1080p video</a> · <a href="media/buoyancy.jpg">Still</a></figcaption></figure>
+<p>Run <code>godot --script res://demo/buoyancy.gd</code> from the project root to try the <a href="https://github.com/scottdavis/godot_riverforge/blob/main/demo/buoyancy.gd">raft example</a>.</p><p>Sample under a float each physics tick. For joined rivers, attach the wave node to the basin that draws the mesh. An empty result means the query missed the surface, including the island in a moat.</p>
 <pre><code>func follow_water(float_node: Node3D, waves: RiverforgeWaves) -> void:
     var hit := waves.sample_surface(float_node.global_position)
     if not hit.is_empty():

@@ -1,0 +1,9 @@
+pre code[class*="language-"] { color: #dce9ee; tab-size: 4; }
+.token.comment { color: #a1b6ba; font-style: italic; }
+.token.keyword, .token.directive { color: #ff9eac; }
+.token.annotation, .token.number, .token.boolean { color: #ffcb85; }
+.token.builtin, .token.class-name, .token.constant { color: #7fe2c6; }
+.token.string, .token.char { color: #c3e895; }
+.token.function { color: #93ceff; }
+.token.operator { color: #d4b2ff; }
+.token.punctuation { color: #b1c7d3; }
