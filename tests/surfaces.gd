@@ -70,6 +70,28 @@ func _run() -> void:
 				if not basin.mesh or not river.mesh or (surface == "water" and delta < 0.1) or (surface == "lava" and delta > 0.01):
 					failed = true
 	Engine.time_scale = 1.0
+	basin.hide()
+	river.show()
+	river.river_material = null
+	river.curve = Curve3D.new()
+	river.curve.add_point(Vector3(0, 5, -2))
+	river.curve.add_point(Vector3(0, 0, 0))
+	river.waterfall_enabled = true
+	river.impact_mist = 0
+	camera.position = Vector3(0, 2.5, 10)
+	camera.rotation = Vector3.ZERO
+	camera.size = 6
+	var first := await _capture(Color.BLACK)
+	await create_timer(0.25).timeout
+	var later := await _capture(Color.BLACK)
+	var changed := 0
+	for y in range(80, 280, 4):
+		for x in range(220, 420, 4):
+			if absf(first.get_pixel(x, y).g - later.get_pixel(x, y).g) > 0.02:
+				changed += 1
+	print("Animated waterfall samples ", changed, " / 2500")
+	if not river.mesh or changed < 100:
+		failed = true
 	quit(1 if failed else 0)
 
 

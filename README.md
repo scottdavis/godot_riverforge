@@ -83,6 +83,23 @@ Rust calculates a steady potential flow across the basin from the signed widths 
 
 The default is water. Assign a ShaderMaterial using `lava.gdshader` to `basin_material` for lava. Custom basin shaders use planar UVs, `UV2` for signed local XZ velocity including speed, and `COLOR.b` for distance from the bank (zero at the edge). The U axis is scaled by 0.5, so halve the X current for UV advection. The bundled shaders select this layout with `i_basin`. Existing ribbon shaders need this adaptation to follow joined currents.
 
+## Waterfalls
+
+Press **W** in the demo, or launch with `godot -- --waterfall`. Select a RiverforgeRiver and open **Waterfall** in the inspector. Click **Pick waterfall on curve**, then click the numbered lip and a lower downstream landing in the 3D view. The selection is one undoable edit. You can also choose the two points from the inspector dropdowns.
+
+```gdscript
+# Indexes in code start at zero. The inspector labels points from one.
+river.waterfall_start = 1
+river.waterfall_end = 2
+river.waterfall_enabled = true
+river.impact_foam = 0.9
+river.impact_mist = 0.65
+```
+
+The falling sheet replaces the span between the two points, including any intermediate handles. The rest of the path remains a river. The sheet uses flight time to accelerate the streaks, adds foam at the landing and emits soft billboard mist. Set the mist to zero to remove the emitter. This is local spray, not volumetric fog.
+
+The prototype supports one drop per open river, including a vertical drop. It uses the bundled water shader and requires no baked flow atlas or material override. Keep drops on a separate river from flat basin connections. Point selections are indices, so recheck them after inserting or deleting control points.
+
 ## Tests
 
 With the native library installed and Godot on PATH, run:

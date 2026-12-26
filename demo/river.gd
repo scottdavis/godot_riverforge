@@ -5,6 +5,7 @@ const River = preload("res://addons/riverforge/river.gd")
 var basin := preload("res://addons/riverforge/basin.gd").new()
 var landscape := Node3D.new()
 var camera := Camera3D.new()
+var falls := River.new()
 var stream := River.new()
 var water := ShaderMaterial.new()
 var lava := ShaderMaterial.new()
@@ -128,6 +129,7 @@ func _ready() -> void:
 		node.position = point - Vector3.UP * 0.34
 		node.scale = Vector3.ONE * rng.randf_range(1.0, 2.5)
 		basin.add_child(node)
+	_make_falls(stone, silt, rng)
 	add_child(camera)
 	_layout("--basin" in OS.get_cmdline_user_args())
 	camera.fov = 56
@@ -138,9 +140,74 @@ func _ready() -> void:
 	caption.add_theme_constant_override("outline_size", 5)
 	add_child(caption)
 	_show_surface("--lava" in OS.get_cmdline_user_args())
+	if "--waterfall" in OS.get_cmdline_user_args():
+		_show_falls()
+
+
+func _make_falls(stone: SphereMesh, silt: StandardMaterial3D, rng: RandomNumberGenerator) -> void:
+	falls.name = "Cascade"
+	falls.curve = Curve3D.new()
+	for point: Vector3 in [Vector3(0, 7, -14), Vector3(0, 7, -2), Vector3(0, 0, 0), Vector3(0, 0, 13)]:
+		falls.curve.add_point(point)
+	falls.half_widths = PackedFloat32Array([2.4, 2.1, 2.5, 5])
+	falls.length_divisions = 12
+	falls.width_divisions = 16
+	falls.river_material = water
+	falls.waterfall_start = 1
+	falls.waterfall_end = 2
+	falls.waterfall_enabled = true
+	falls.visible = false
+	add_child(falls)
+	var base := MeshInstance3D.new()
+	var floor_plane := PlaneMesh.new()
+	floor_plane.size = Vector2(100, 100)
+	base.mesh = floor_plane
+	base.position.y = -1.2
+	base.material_override = silt
+	falls.add_child(base)
+	var basalt := CylinderMesh.new()
+	basalt.radial_segments = 7
+	basalt.top_radius = 0.44
+	basalt.bottom_radius = 0.54
+	basalt.height = 1.0
+	basalt.material = stone.material
+	for i in 680:
+		var x := rng.randf_range(-18, 18)
+		var z := rng.randf_range(-16, 14)
+		var top := z < -3 or (absf(x) > 3.4 and z < -1.2)
+		if not top and absf(x) < 3.2 + maxf(z, 0) * 0.19:
+			continue
+		var y := rng.randf_range(5.3, 7.2) if top else rng.randf_range(-0.5, 1.1)
+		if top and absf(x) < 3:
+			y = 5.6
+		var node := MeshInstance3D.new()
+		node.mesh = basalt if top else stone
+		if top and absf(x) > 4.0:
+			y += rng.randf_range(-1.5, 3.5) + maxf(0, -z - 5) * 0.6
+		node.position = Vector3(x, (y - 2) * 0.5, z)
+		node.scale = Vector3(rng.randf_range(2.4, 4.5), y + 2, rng.randf_range(2.5, 4))
+		node.rotation.y = rng.randf_range(0, TAU)
+		falls.add_child(node)
+		if top and absf(x) > 3.7:
+			var cap := MeshInstance3D.new()
+			cap.mesh = stone
+			cap.position = Vector3(x, y - 0.16, z)
+			cap.scale = Vector3(3.5, rng.randf_range(0.6, 2.4), 3.0)
+			falls.add_child(cap)
+
+
+func _show_falls() -> void:
+	landscape.hide()
+	basin.hide()
+	falls.show()
+	$Sun.light_energy = 1.6
+	camera.position = Vector3(6, 5, 11)
+	camera.look_at(Vector3(0, 3, 0))
+	caption.text = "Waterfall    /    W for river    /    B for moat"
 
 
 func _layout(joined: bool) -> void:
+	falls.hide()
 	basin.visible = joined
 	landscape.visible = not joined
 	camera.position = Vector3(-5, 16, 10) if joined else Vector3(5, 10, 8)
@@ -153,11 +220,17 @@ func _show_surface(molten: bool) -> void:
 	$Sun.light_energy = 0.2 if molten else 1.6
 	caption.text = "Lava    /    Space for water" if molten else "Water    /    Space for lava"
 	caption.text += "    /    B for river" if basin.visible else "    /    B for moat"
+	caption.text += "    /    W for waterfall"
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_SPACE:
+		if event.keycode == KEY_W and not falls.visible:
+			_show_falls()
+		elif event.keycode == KEY_W or (event.keycode == KEY_SPACE and falls.visible):
+			_layout(false)
+			_show_surface(false)
+		elif event.keycode == KEY_SPACE:
 			_show_surface(stream.river_material == water)
 		elif event.keycode == KEY_B:
 			_layout(not basin.visible)

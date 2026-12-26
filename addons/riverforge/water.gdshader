@@ -38,6 +38,8 @@ uniform float rapids_foam_strength : hint_range(0.0, 1.5, 0.02) = 0.55;
 
 group_uniforms Flowmap;
 uniform bool i_valid_flowmap = false;
+uniform float i_fall_duration = 0.0;
+uniform float i_impact_foam = 0.9;
 uniform bool i_basin = false;
 uniform int i_uv2_sides = 1;
 uniform float i_curve_steps = 1.0;
@@ -353,6 +355,20 @@ void fragment() {
 
 	float foam_mask = clamp(max(bank_foam, depth_foam) + crest_foam * 0.85, 0.0, 1.0);
 	foam_mask *= edge_fade;
+	if (i_fall_duration > 0.0) {
+		// Flight-time UVs stretch the rivulets as gravity accelerates the sheet.
+		float travel = COLOR.r * i_fall_duration - TIME;
+		float streak = noise_2d_grad(vec2(UV.x * 38.0, travel * 3.2), 0.0).x;
+		float spray = noise_2d_grad(vec2(UV.x * 83.0 + streak, travel * 9.0), 0.0).x;
+		float air = smoothstep(0.23, 0.82, streak * 0.7 + spray * 0.3);
+		float veil = COLOR.g * (0.22 + 0.65 * air);
+		float churn = noise_2d_grad(vec2(UV.x * 14.0, UV.y * 6.0 - TIME * 1.5), 0.0).x;
+		float boil = smoothstep(0.1, 0.88, COLOR.b + (churn - 0.5) * 0.55) * i_impact_foam * (0.45 + 0.65 * churn);
+		foam_mask = mix(foam_mask, veil, COLOR.g);
+		foam_mask = clamp(max(foam_mask, boil), 0.0, 1.0);
+		water_body = mix(water_body, shallow_color, COLOR.g * 0.8);
+		transmittance *= 1.0 - 0.65 * COLOR.g;
+	}
 
 	// Fresnel reflection factor (attenuated right at the zero-depth shoreline and on foam).
 	float ndotv = clamp(dot(water_normal, VIEW), 0.0, 1.0);

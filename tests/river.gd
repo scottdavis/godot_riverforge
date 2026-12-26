@@ -30,6 +30,7 @@ func _run_all_tests() -> void:
 		_finish()
 		return
 
+	await _run_case("waterfall", _test_waterfall)
 	await _run_case("live_connection", _test_live_connection)
 	await _run_case("connected_ribbon", _test_connected_ribbon)
 	await _run_case("joined_basin", _test_basin)
@@ -938,3 +939,40 @@ func _test_live_connection() -> void:
 	var restored := loaded.get_node("Moat") as MeshInstance3D
 	_expect_approx(restored.mesh.get_aabb().end.x, 33, 0.01, CASE, "Saved live link")
 	loaded.free()
+
+func _test_waterfall() -> void:
+	const CASE := "waterfall"
+	var fall := RiverType.new()
+	fall.curve = Curve3D.new()
+	for p: Vector3 in [Vector3(0, 6, -9), Vector3(0, 6, 0), Vector3.ZERO, Vector3(0, 0, 9)]:
+		fall.curve.add_point(p)
+	fall.half_widths = PackedFloat32Array([1, 1, 1, 2])
+	fall.waterfall_start = 1
+	fall.waterfall_end = 2
+	fall.waterfall_enabled = true
+	root.add_child(fall)
+	if _expect(fall.mesh != null, CASE, "Vertical drop failed"):
+		var faces := fall.mesh.get_faces()
+		var valid := true
+		for i in range(0, faces.size(), 3):
+			if (faces[i + 1] - faces[i]).cross(faces[i + 2] - faces[i]).length_squared() < 0.00000001:
+				valid = false
+		_expect(valid, CASE, "Collapsed triangle")
+		_expect(fall.get_child_count(true) == 1 and fall.get_child_count() == 0, CASE, "Missing internal mist")
+		fall.curve.set_point_position(2, Vector3(0, 0, 2))
+		for i in 3: await process_frame
+		var spray := fall.get_child(0, true) as GPUParticles3D
+		_expect_approx(spray.position.z, 2, 0.001, CASE, "Mist tracks landing")
+		fall.impact_mist = 0
+		fall.impact_foam = 0
+		for i in 3: await process_frame
+		_expect(fall.get_child_count(true) == 0, CASE, "Disabled mist still present")
+		var water := fall.mesh.surface_get_material(0) as ShaderMaterial
+		_expect(water.get_shader_parameter("i_impact_foam") == 0.0, CASE, "Foam setting")
+		fall.waterfall_end = 1
+		await process_frame
+		_expect(fall.mesh == null, CASE, "Invalid span accepted")
+		fall.waterfall_enabled = false
+		await process_frame
+		_expect(fall.mesh != null, CASE, "Did not restore ribbon")
+	fall.free()

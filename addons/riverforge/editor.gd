@@ -5,15 +5,25 @@ const Ribbon = preload("res://addons/riverforge/river.gd")
 const Basin = preload("res://addons/riverforge/basin.gd")
 var inspector := FlowInspector.new()
 var placing: Connections
+var picking: Ribbon
+var camera_view: Camera3D
+var lip := -1
 
 
 class FlowInspector extends EditorInspectorPlugin:
 	var plugin: EditorPlugin
 
 	func _can_handle(object: Object) -> bool:
-		return object is Basin
+		return object is Basin or object is Ribbon
 
 	func _parse_property(_object: Object, _type: Variant.Type, name: String, _hint: PropertyHint, _hint_text: String, _usage: int, _wide: bool) -> bool:
+		if _object is Ribbon and name == "waterfall_enabled":
+			var select := Button.new()
+			select.text = "Pick waterfall on curve"
+			select.tooltip_text = "Click the lip, then a lower downstream landing point. Escape cancels."
+			select.pressed.connect(plugin.pick_fall.bind(_object))
+			add_custom_control(select)
+			return false
 		if name != "channels":
 			return false
 		var controls := Connections.new()
@@ -213,10 +223,93 @@ func _exit_tree() -> void:
 
 
 func _handles(object: Object) -> bool:
-	return object is Basin
+	return object is Basin or object is Ribbon
+
+
+func _edit(object: Object) -> void:
+	if object != picking:
+		_stop_pick()
+
+
+func pick_fall(river: Ribbon) -> void:
+	if not river.curve or river.curve.point_count < 2:
+		push_warning("Create at least two curve points before selecting a waterfall.")
+		return
+	picking = river
+	lip = -1
+	camera_view = EditorInterface.get_editor_viewport_3d(0).get_camera_3d()
+	update_overlays()
+
+
+func _stop_pick() -> void:
+	picking = null
+	lip = -1
+	update_overlays()
+
+
+func _forward_3d_draw_over_viewport(overlay: Control) -> void:
+	if not is_instance_valid(picking) or not picking.is_inside_tree() or not picking.curve or not is_instance_valid(camera_view):
+		return
+	var font := ThemeDB.fallback_font
+	var title := "Pick the lip" if lip < 0 else "Pick a lower point downstream"
+	overlay.draw_rect(Rect2(14, 44, 360, 36), Color(0.03, 0.07, 0.11, 0.9))
+	overlay.draw_string(font, Vector2(26, 68), title + "    ?    Esc cancels")
+	for i in picking.curve.point_count:
+		var point := picking.to_global(picking.curve.get_point_position(i))
+		if camera_view.is_position_behind(point):
+			continue
+		var pixel := camera_view.unproject_position(point)
+		var color := Color("65e1d3") if _can_pick(i) else Color("82959b")
+		overlay.draw_circle(pixel, 14, Color("0c1823"))
+		overlay.draw_arc(pixel, 13, 0, TAU, 32, Color.ORANGE if i == lip else color, 2, true)
+		overlay.draw_string(font, pixel + Vector2(-14, 5), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 28, 13)
+
+
+func _can_pick(i: int) -> bool:
+	var path := picking.curve
+	if lip < 0:
+		return i < path.point_count - 1
+	return i > lip and path.get_point_position(i).y <= path.get_point_position(lip).y - 0.1
+
+
+func _pick_point(camera: Camera3D, pixel: Vector2) -> void:
+	var nearest := -1
+	var distance := 18.0
+	for i in picking.curve.point_count:
+		var point := picking.to_global(picking.curve.get_point_position(i))
+		if not _can_pick(i) or camera.is_position_behind(point):
+			continue
+		var separation := camera.unproject_position(point).distance_to(pixel)
+		if separation < distance:
+			nearest = i
+			distance = separation
+	if nearest < 0:
+		return
+	if lip < 0:
+		lip = nearest
+		update_overlays()
+		return
+	var history := get_undo_redo()
+	history.create_action("Set waterfall span", UndoRedo.MERGE_DISABLE, picking)
+	var values := {"waterfall_start": lip, "waterfall_end": nearest, "waterfall_enabled": true}
+	for key: String in values:
+		history.add_do_property(picking, key, values[key])
+		history.add_undo_property(picking, key, picking.get(key))
+	history.commit_action()
+	_stop_pick()
 
 
 func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
+	if is_instance_valid(picking) and picking.is_inside_tree():
+		camera_view = camera
+		if not picking.curve or event.is_action_pressed("ui_cancel") or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed):
+			_stop_pick()
+			return AFTER_GUI_INPUT_STOP
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_pick_point(camera, event.position)
+			return AFTER_GUI_INPUT_STOP
+		update_overlays()
+		return AFTER_GUI_INPUT_PASS
 	if not is_instance_valid(placing) or not placing.is_inside_tree() or not placing.direction:
 		return AFTER_GUI_INPUT_PASS
 	if event.is_action_pressed("ui_cancel") or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed):

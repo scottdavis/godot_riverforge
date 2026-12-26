@@ -81,6 +81,32 @@ static var _warned_missing_builder: bool = false
 		baked_steps = value
 		_mark_dirty()
 
+const Waterfall = preload("res://addons/riverforge/waterfall.gd")
+
+@export_group("Waterfall")
+@export var waterfall_enabled := false:
+	set(value):
+		waterfall_enabled = value
+		_mark_dirty()
+@export var waterfall_start := 0:
+	set(value):
+		waterfall_start = value
+		_mark_dirty()
+@export var waterfall_end := 1:
+	set(value):
+		waterfall_end = value
+		_mark_dirty()
+@export_range(0, 1, 0.01) var impact_foam := 0.9:
+	set(value):
+		impact_foam = value
+		_mark_dirty()
+@export_range(0, 1, 0.01) var impact_mist := 0.65:
+	set(value):
+		impact_mist = value
+		_mark_dirty()
+
+var _spray: GPUParticles3D
+var _point_count := -1
 var _connected_curve: Curve3D = null
 var _builder: RefCounted = null
 var _ready_called: bool = false
@@ -118,6 +144,12 @@ func release_from(basin: Node3D) -> void:
 
 
 func _validate_property(property: Dictionary) -> void:
+	if property.name in [&"waterfall_start", &"waterfall_end"] and curve and curve.point_count > 0:
+		var choices := PackedStringArray()
+		for index in curve.point_count:
+			choices.append("Point %d:%d" % [index + 1, index])
+		property.hint = PROPERTY_HINT_ENUM
+		property.hint_string = ",".join(choices)
 	if property.name == &"mesh":
 		property.usage = PROPERTY_USAGE_NONE
 
@@ -241,7 +273,21 @@ func _rebuild_now() -> void:
 	_build_count += 1
 	var previous := _problem
 	_problem = "Check the curve for collapsed segments, vertical slopes or invalid sampling dimensions."
+	if is_instance_valid(_spray):
+		_spray.queue_free()
+		_spray = null
 	_profile_mesh = _build_river_mesh()
+	if _profile_mesh and waterfall_enabled and impact_mist > 0:
+		var pool := curve.get_point_position(waterfall_end)
+		var across := (pool - curve.get_point_position(waterfall_start)).cross(Vector3.UP).normalized()
+		if across.is_zero_approx() and waterfall_start > 0:
+			across = (pool - curve.get_point_position(waterfall_start - 1)).cross(Vector3.UP).normalized()
+		_spray = Waterfall.mist(pool, Vector3.RIGHT if across.is_zero_approx() else across, half_widths[waterfall_end], impact_mist)
+		add_child(_spray, false, Node.INTERNAL_MODE_BACK)
+	var point_count := curve.point_count if curve else 0
+	if Engine.is_editor_hint() and _point_count != point_count:
+		_point_count = point_count
+		notify_property_list_changed()
 	mesh = null if has_basin() else _profile_mesh
 	river_changed.emit()
 	if _profile_mesh != null:
@@ -394,6 +440,26 @@ func _build_river_mesh() -> ArrayMesh:
 
 		sampled_points[row_idx] = sample_pos
 		sampled_widths[row_idx] = sample_width
+
+	if waterfall_enabled:
+		if waterfall_start < 0 or waterfall_end <= waterfall_start or waterfall_end >= curve.point_count or is_closed_loop:
+			_problem = "Choose a lip and a later landing point on an open river."
+			return null
+		var drop := path.get_point_position(waterfall_start).y - path.get_point_position(waterfall_end).y
+		if drop < 0.1 or flow_map or material_override:
+			_problem = "Waterfalls require a descending span, no baked atlas and no material override."
+			return null
+		var sheet := Waterfall.build(path, widths, control_distances, sampled_points, sampled_widths, waterfall_start, waterfall_end, effective_width_divisions, steps_int)
+		if sheet:
+			var water := river_material.duplicate() as ShaderMaterial if river_material else ShaderMaterial.new()
+			water.shader = preload("res://addons/riverforge/water.gdshader")
+			water.set_shader_parameter(&"i_fall_duration", sqrt(2.0 * drop / 9.81))
+			water.set_shader_parameter(&"i_impact_foam", impact_foam)
+			water.set_shader_parameter(&"i_valid_flowmap", false)
+			water.set_shader_parameter(&"i_basin", false)
+			water.set_shader_parameter(&"i_curve_steps", float(steps_int))
+			sheet.surface_set_material(0, water)
+		return sheet
 
 	var builder: RefCounted = _get_or_create_builder()
 	if builder == null:
