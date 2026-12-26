@@ -91,6 +91,19 @@ func _run() -> void:
 	print("Wind changed ", moved, " samples")
 	if moved < 100:
 		failed = true
+	waves.wind = Vector2.ZERO
+	waves._physics_process(0)
+	bed.position.y = -6
+	camera.position.y = -1
+	var clear := await _capture(Color.RED)
+	waves.underwater_enabled = true
+	var submerged := await _capture(Color.RED)
+	var loss := clear.get_pixel(320, 180).r - submerged.get_pixel(320, 180).r
+	waves.water_depth = 0.5
+	var below := await _capture(Color.RED)
+	print("Underwater red attenuation ", loss)
+	if loss < 0.15 or absf(clear.get_pixel(320, 180).r - below.get_pixel(320, 180).r) > 0.01:
+		failed = true
 	waves.free()
 	Engine.time_scale = 1.0
 	basin.hide()

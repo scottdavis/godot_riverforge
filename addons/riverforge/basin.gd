@@ -1,9 +1,17 @@
 @tool
 class_name RiverforgeBasin
 extends MeshInstance3D
-## Flat circular pool or moat with joined radial channels, in local XZ.
+## Flat drawn lake, circular pool or moat with joined radial channels, in local XZ.
 ## Each channel is (heading degrees from +X toward +Z, half-width, signed length).
 ## Negative lengths feed the basin. Positive lengths drain it.
+
+const Lake = preload("res://addons/riverforge/lake.gd")
+
+## Ordered local XZ points. Empty selects the circular basin.
+@export var shoreline := PackedVector2Array():
+	set(value):
+		shoreline = value
+		_schedule()
 
 @export_range(0, 100000, 0.1) var inner_radius := 5.0:
 	set(value):
@@ -72,6 +80,11 @@ func snapshot_river(river: Ribbon) -> Dictionary:
 			samples.append(sample)
 	if samples.size() < 2 or samples[0].is_equal_approx(samples[-1]):
 		return {}
+	if not shoreline.is_empty():
+		var drawn := Lake.profile(shoreline, positions, columns, transform_to_basin)
+		if not drawn.is_empty():
+			drawn.source = get_path_to(river)
+		return drawn
 	var incoming := Vector2(samples[-1].x, samples[-1].y).length() < Vector2(samples[0].x, samples[0].y).length()
 	if incoming:
 		samples.reverse()
@@ -110,6 +123,8 @@ func build_candidate(straight: PackedVector3Array, links: Array[Dictionary]) -> 
 
 
 func _build_profiles(straight: PackedVector3Array, profiles: Array[Dictionary]) -> ArrayMesh:
+	if not shoreline.is_empty():
+		return Lake.build(shoreline, profiles, texture_scale) if straight.is_empty() else null
 	if not ClassDB.class_exists(&"RiverforgeBasinBuilder") or not ClassDB.can_instantiate(&"RiverforgeBasinBuilder"):
 		return null
 	var builder := ClassDB.instantiate(&"RiverforgeBasinBuilder") as RefCounted
@@ -289,7 +304,9 @@ func rebuild() -> void:
 	var candidate := _live_mesh()
 	if not candidate:
 		_problem = "Check the river profile, elevation, basin dimensions and mouth spacing."
-		if not ClassDB.class_exists(&"RiverforgeBasinBuilder"):
+		if not shoreline.is_empty():
+			_problem = "Draw a simple shoreline with 3 to 256 points and remove radial channels."
+		elif not ClassDB.class_exists(&"RiverforgeBasinBuilder"):
 			_problem = "Install a Riverforge native library with basin support."
 		mesh = null
 	else:

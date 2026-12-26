@@ -6,6 +6,12 @@ A Rust GDExtension for turning Godot 4.8 curves into variable-width river and la
 
 Riverforge was inspired by [Waterways](https://github.com/Arnklit/Waterways) and its approach to shaping rivers with curves in Godot.
 
+## Lakes, oceans and underwater shading
+
+- [Draw Water](https://scottdavis.github.io/godot_riverforge/editor.html#lake) traces a freeform lake in the 3D viewport. Open [the example lake](demo/lake.tscn) to edit a live feeder.
+- [Terrain3D ocean integration](https://scottdavis.github.io/godot_riverforge/editor.html#ocean) aligns the last section of an open river with the ocean material's `sea_level`. Assign Terrain3D's `M_ocean.tres` to **Ocean Material** and overlap the shore by **Ocean Blend Length**. The bundled shader fades into the ocean. Terrain3D controls the waves. Call `request_rebuild()` after editing sea level in place.
+- [Underwater shading](https://scottdavis.github.io/godot_riverforge/editor.html#depth) adds camera tint and depth-based absorption. Enable it on RiverforgeWaves and use `depth_at(world_position)` for submersion queries.
+
 ## Build and run
 
 Install stable Rust and Godot 4.8. From this directory run `cargo build --locked`. Create `addons/riverforge/bin` and copy your platform's library from `target/debug` into it.

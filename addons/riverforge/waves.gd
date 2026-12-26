@@ -7,6 +7,23 @@ extends Node
 @export_range(1, 200, 0.5) var wavelength := 18.0
 @export_range(0.1, 40, 0.1) var full_wind := 12.0
 
+@export_group("Submersion")
+## Vertical water column in world meters. Zero leaves the bottom unbounded.
+@export_range(0, 1000, 0.1, "or_greater") var water_depth := 4.0
+@export var underwater_enabled := false:
+	set(value):
+		underwater_enabled = value
+		set_process(value)
+		if not value and _overlay:
+			_overlay.hide()
+## Optional full-screen spatial material receiving submersion and water_depth.
+@export var underwater_material: ShaderMaterial:
+	set(value):
+		underwater_material = value
+		if _overlay:
+			_overlay.material_override = _make_material()
+
+var _overlay: MeshInstance3D
 var _surface: MeshInstance3D
 var _phase := 0.0
 var _wave := Vector4.ZERO
@@ -23,6 +40,7 @@ const River = preload("res://addons/riverforge/river.gd")
 const CELL := 24.0
 
 func _ready() -> void:
+	set_process(underwater_enabled)
 	_surface = get_parent() as MeshInstance3D
 	if not (_surface is River or _surface is Basin):
 		push_warning("Waves need a Riverforge river or basin parent.")
@@ -36,6 +54,8 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(_surface):
 		_surface.set_instance_shader_parameter(&"rf_waves", null)
+	if _overlay:
+		_overlay.hide()
 	_mesh = null
 	_cells.clear()
 	request_ready()
@@ -123,3 +143,44 @@ func sample_surface(world: Vector3) -> Dictionary:
 		var n := (corners[2] - corners[0]).cross(corners[1] - corners[0]).normalized()
 		return {"height": height, "normal": n if n.y >= 0 else -n, "velocity": Vector3.UP * speed}
 	return {}
+
+## Positive distance below the moving surface, zero outside the water volume.
+func depth_at(world: Vector3) -> float:
+	var sample := sample_surface(world)
+	if sample.is_empty():
+		return 0.0
+	var depth := float(sample.height) - world.y
+	return maxf(0.0, depth) if water_depth <= 0.0 or depth <= water_depth else 0.0
+
+
+func _make_material() -> ShaderMaterial:
+	if underwater_material and underwater_material.shader:
+		return underwater_material.duplicate() as ShaderMaterial
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://addons/riverforge/underwater.gdshader")
+	material.render_priority = 100
+	return material
+
+
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	var depth := depth_at(camera.get_camera_transform().origin) if camera and underwater_enabled else 0.0
+	if depth <= 0.0:
+		if _overlay:
+			_overlay.hide()
+		return
+	if not _overlay:
+		_overlay = MeshInstance3D.new()
+		var quad := QuadMesh.new()
+		quad.size = Vector2(2, 2)
+		_overlay.mesh = quad
+		_overlay.top_level = true
+		_overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_overlay.ignore_occlusion_culling = true
+		_overlay.material_override = _make_material()
+		add_child(_overlay, false, Node.INTERNAL_MODE_BACK)
+	var material := _overlay.material_override as ShaderMaterial
+	material.set_shader_parameter(&"submersion", depth)
+	material.set_shader_parameter(&"water_depth", water_depth)
+	_overlay.global_transform = camera.get_camera_transform().translated_local(Vector3(0, 0, -camera.near - 0.5))
+	_overlay.show()

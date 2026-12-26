@@ -65,6 +65,19 @@ static var _warned_missing_builder: bool = false
 		river_material = value
 		_mark_dirty()
 
+## Optional Terrain3D-style ocean ShaderMaterial with a sea_level float.
+## The last section of an open ribbon blends toward that world elevation.
+@export var ocean_material: ShaderMaterial:
+	set(value):
+		ocean_material = value
+		_mark_dirty()
+
+## Length of the transition in local units. Zero disables it.
+@export_range(0, 500, 0.5, "or_greater") var ocean_blend_length := 12.0:
+	set(value):
+		ocean_blend_length = value
+		_mark_dirty()
+
 ## Optional padded UV2 flow atlas. Leave empty for a continuous indexed ribbon.
 @export var flow_map: Texture2D:
 	set(value):
@@ -160,6 +173,8 @@ func _get_configuration_warnings() -> PackedStringArray:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+		if ocean_material:
+			_mark_dirty()
 		river_changed.emit()
 
 
@@ -403,6 +418,19 @@ func _build_river_mesh() -> ArrayMesh:
 	var last_pos: Vector3 = path.get_point_position(point_count - 1)
 	var is_closed_loop: bool = first_pos.is_equal_approx(last_pos)
 
+	var ocean_span := 0.0
+	var ocean_y := 0.0
+	if ocean_material and ocean_blend_length > 0.0:
+		var level: Variant = ocean_material.get_shader_parameter(&"sea_level")
+		if not (level is float or level is int) or not is_finite(float(level)):
+			_problem = "Choose an ocean material with a numeric sea_level parameter."
+			return null
+		if is_closed_loop or waterfall_enabled or not global_basis.y.normalized().is_equal_approx(Vector3.UP):
+			_problem = "Ocean mouths require an upright open river without a waterfall."
+			return null
+		ocean_span = minf(ocean_blend_length, baked_length)
+		ocean_y = (float(level) - global_position.y) / global_basis.y.y
+
 	var last_row: int = rows - 1
 	var inv_last_row: float = 1.0 / float(last_row)
 	var seg: int = 0
@@ -438,6 +466,9 @@ func _build_river_mesh() -> ArrayMesh:
 		if not sample_pos.is_finite() or not is_finite(sample_width) or sample_width <= 0.0:
 			return null
 
+		if ocean_span > 0.0:
+			var blend := smoothstep(baked_length - ocean_span, baked_length, dist)
+			sample_pos.y = lerpf(sample_pos.y, ocean_y, blend)
 		sampled_points[row_idx] = sample_pos
 		sampled_widths[row_idx] = sample_width
 
@@ -479,8 +510,13 @@ func _build_river_mesh() -> ArrayMesh:
 		float(steps_int)
 	)
 	if built is ArrayMesh:
-		if river_material != null:
-			var local := river_material.duplicate() as ShaderMaterial
+		if river_material != null or ocean_span > 0.0:
+			var local := river_material.duplicate() as ShaderMaterial if river_material else ShaderMaterial.new()
+			if ocean_span > 0.0:
+				if not local.shader:
+					local.shader = preload("res://addons/riverforge/water.gdshader")
+				local.set_shader_parameter(&"i_ocean_span", ocean_span * steps_int / baked_length)
+				local.render_priority = mini(ocean_material.render_priority + 1, 127)
 			local.set_shader_parameter(&"i_curve_steps", float(steps_int))
 			local.set_shader_parameter(&"i_uv2_sides", ceili(sqrt(float(steps_int))))
 			local.set_shader_parameter(&"i_valid_flowmap", flow_map != null)

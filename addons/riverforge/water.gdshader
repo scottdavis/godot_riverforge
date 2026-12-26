@@ -40,6 +40,7 @@ group_uniforms Flowmap;
 uniform bool i_valid_flowmap = false;
 uniform float i_fall_duration = 0.0;
 uniform float i_impact_foam = 0.9;
+uniform float i_ocean_span = 0.0;
 uniform bool i_basin = false;
 uniform int i_uv2_sides = 1;
 uniform float i_curve_steps = 1.0;
@@ -384,6 +385,13 @@ void fragment() {
 	float ndotv = clamp(dot(water_normal, VIEW), 0.0, 1.0);
 	float fresnel = clamp((0.02 + 0.98 * pow(1.0 - ndotv, 5.0)) * fresnel_strength, 0.0, 0.95);
 	fresnel *= edge_fade * (1.0 - foam_mask);
+
+	// Let the existing ocean show through the last section of the ribbon.
+	ALPHA = 1.0;
+	if (!i_basin && i_ocean_span > 0.0) {
+		ALPHA = smoothstep(0.0, i_ocean_span, i_curve_steps - UV.y);
+		if (ALPHA < 0.001) { discard; }
+	}
 
 	// Energy-conserving water scatter + transmitted refracted bed + opaque sunlit foam.
 	vec3 scatter_albedo = water_body * (vec3(1.0) - transmittance);

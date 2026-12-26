@@ -34,6 +34,8 @@ func _run_all_tests() -> void:
 	await _run_case("wind and buoyancy", _test_waves)
 	await _run_case("waterfall", _test_waterfall)
 	await _run_case("link_isolation", _test_link_isolation)
+	await _run_case("ocean", _test_ocean)
+	await _run_case("drawn_lake", _test_drawn_lake)
 	await _run_case("live_connection", _test_live_connection)
 	await _run_case("connected_ribbon", _test_connected_ribbon)
 	await _run_case("joined_basin", _test_basin)
@@ -1100,3 +1102,74 @@ func _test_garden() -> void:
 	await process_frame
 	_expect(feeder.has_basin() and pool.mesh != original and pool.mesh != null, "garden", "moved inlet should stay joined")
 	scene.free()
+
+
+func _test_drawn_lake() -> void:
+	const CASE := "drawn_lake"
+	const Lake = preload("res://addons/riverforge/lake.gd")
+	const Basin = preload("res://addons/riverforge/basin.gd")
+	var scene := preload("res://demo/lake.tscn").instantiate()
+	var basin := scene.get_node("Lake") as Basin
+	var river := scene.get_node("Feeder") as RiverType
+	var waves := preload("res://addons/riverforge/waves.gd").new()
+	basin.add_child(waves)
+	root.add_child(scene)
+	for i in 3: await process_frame
+	_expect(not Lake.valid(PackedVector2Array([Vector2.ZERO, Vector2.ONE, Vector2.DOWN, Vector2.RIGHT])), CASE, "Crossing edges")
+	_expect(river.mesh == null and basin.mesh != null, CASE, "Join feeder")
+	_expect(not waves.sample_surface(Vector3(-77, 0, -6)).is_empty(), CASE, "Upstream")
+	_expect(not waves.sample_surface(Vector3(-60, 0, -3)).is_empty(), CASE, "Mouth")
+	_expect(not waves.sample_surface(Vector3.ZERO).is_empty(), CASE, "Lake center")
+	_expect(waves.sample_surface(Vector3(-8, 0, 18)).is_empty(), CASE, "Concave bank")
+	var arrays := basin.mesh.surface_get_arrays(0)
+	var current: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var inflow := false
+	for velocity in current:
+		if velocity.x > 0.8:
+			inflow = true
+	_expect_approx(waves.depth_at(Vector3(0,-2,0)), 2, 0.001, CASE, "Submerged depth")
+	_expect(waves.depth_at(Vector3(0,-5,0)) == 0 and waves.depth_at(Vector3(-8,-1,18)) == 0, CASE, "Dry bank and below bottom")
+	waves.water_depth = 0
+	_expect(waves.depth_at(Vector3(0,-5,0)) == 5, CASE, "Unlimited depth")
+	_expect(inflow, CASE, "Downstream velocity")
+	var faces := basin.mesh.get_faces()
+	for i in range(0, faces.size(), 3):
+		if (faces[i+2] - faces[i]).cross(faces[i+1] - faces[i]).y <= 0:
+			_expect(false, CASE, "Winding")
+			break
+	river.curve.set_point_position(2, Vector3(-65, 0, 0))
+	for i in 3: await process_frame
+	_expect(river.mesh != null and basin.mesh != null, CASE, "Detached fallback")
+	river.curve.set_point_position(2, Vector3(-42, 0, 0))
+	var reverse := basin.shoreline.duplicate()
+	reverse.reverse()
+	basin.shoreline = reverse
+	for i in 3: await process_frame
+	_expect(river.mesh == null and basin.mesh != null, CASE, "Reverse shoreline and rejoin")
+	scene.free()
+
+
+func _test_ocean() -> void:
+	const CASE := "ocean"
+	var river := RiverType.new()
+	river.curve = Curve3D.new()
+	river.curve.add_point(Vector3.ZERO)
+	river.curve.add_point(Vector3(30, 0, 0))
+	river.half_widths = PackedFloat32Array([1, 3])
+	river.position.y = 8
+	river.scale = Vector3(1, 2, 1)
+	var ocean := ShaderMaterial.new()
+	ocean.shader = Shader.new()
+	ocean.shader.code = "shader_type spatial; uniform float sea_level;"
+	ocean.set_shader_parameter("sea_level", 5.0)
+	river.ocean_material = ocean
+	root.add_child(river)
+	for i in 3: await process_frame
+	for y in [8, 11]:
+		river.position.y = y
+		for i in 3: await process_frame
+		var vertices: PackedVector3Array = river.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		_expect_approx(river.to_global(vertices[-1]).y, 5, 0.001, CASE, "Sea level")
+		_expect_approx(river.to_global(vertices[0]).y, y, 0.001, CASE, "Upstream")
+	_expect(river.curve.get_point_position(1).y == 0, CASE, "Preserve curve")
+	river.free()
