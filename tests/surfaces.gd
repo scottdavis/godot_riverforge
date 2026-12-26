@@ -69,6 +69,29 @@ func _run() -> void:
 				print("inlet " if joined else "river ", surface, " MSAA mode ", aa, " panel delta ", delta)
 				if not basin.mesh or not river.mesh or (surface == "water" and delta < 0.1) or (surface == "lava" and delta > 0.01):
 					failed = true
+	basin.hide()
+	river.show()
+	var water := ShaderMaterial.new()
+	water.shader = preload("res://addons/riverforge/water.gdshader")
+	river.river_material = water
+	var waves := preload("res://addons/riverforge/waves.gd").new()
+	river.add_child(waves)
+	waves.set_physics_process(false)
+	var calm := await _capture(Color.RED)
+	waves.wind = Vector2(12, 0)
+	waves.wavelength = 8
+	waves.max_height = 0.4
+	waves._physics_process(0.5)
+	var windy := await _capture(Color.RED)
+	var moved := 0
+	for y in range(90, 270, 4):
+		for x in range(220, 420, 4):
+			if absf(calm.get_pixel(x, y).r - windy.get_pixel(x, y).r) > 0.02:
+				moved += 1
+	print("Wind changed ", moved, " samples")
+	if moved < 100:
+		failed = true
+	waves.free()
 	Engine.time_scale = 1.0
 	basin.hide()
 	river.show()

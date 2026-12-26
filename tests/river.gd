@@ -30,6 +30,7 @@ func _run_all_tests() -> void:
 		_finish()
 		return
 
+	await _run_case("wind and buoyancy", _test_waves)
 	await _run_case("waterfall", _test_waterfall)
 	await _run_case("link_isolation", _test_link_isolation)
 	await _run_case("live_connection", _test_live_connection)
@@ -1033,3 +1034,47 @@ func _test_link_isolation() -> void:
 		for i in 2: await process_frame
 		_expect(a.visible and a.mesh != null, CASE, "Legacy river hidden after disconnect")
 	loaded.free()
+
+
+func _test_waves() -> void:
+	var river := RiverType.new()
+	river.curve = Curve3D.new()
+	river.curve.add_point(Vector3.ZERO)
+	river.curve.add_point(Vector3(0, 0, -12))
+	river.half_widths = PackedFloat32Array([2, 2])
+	river.width_divisions = 4
+	river.position = Vector3(40, 3, 12)
+	river.rotation.y = PI / 2
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://addons/riverforge/water.gdshader")
+	river.river_material = mat
+	root.add_child(river)
+	var waves := preload("res://addons/riverforge/waves.gd").new()
+	river.add_child(waves)
+	var center := river.to_global(Vector3(0, 0, -6))
+	_expect_approx(waves.sample_surface(center).height, 3, 0.001, "waves", "calm")
+	waves.wind = Vector2(12, 0)
+	waves.wavelength = 24
+	waves._physics_process(0)
+	var hit := waves.sample_surface(center)
+	_expect_approx(hit.height, 3 - waves.max_height, 0.001, "waves", "world heading")
+	_expect(hit.normal.y > 0.95, "waves", "upward normal")
+	_expect_approx(waves.sample_surface(river.to_global(Vector3(2, 0, -6))).height, 3, 0.001, "waves", "pinned bank")
+	_expect(waves.sample_surface(center + Vector3.BACK * 3).is_empty(), "waves", "outside")
+	waves._physics_process(0.5)
+	hit = waves.sample_surface(center)
+	var speed: float = hit.velocity.y
+	waves._physics_process(0.001)
+	_expect_approx((waves.sample_surface(center).height - hit.height) / 0.001, speed, 0.002, "waves", "vertical speed")
+	river.position.x += 100
+	_expect(waves.sample_surface(center).is_empty(), "waves", "move")
+	river.free()
+	var basin := preload("res://addons/riverforge/basin.gd").new()
+	basin.outer_radius = 10
+	basin.inner_radius = 3
+	root.add_child(basin)
+	waves = preload("res://addons/riverforge/waves.gd").new()
+	basin.add_child(waves)
+	_expect(waves.sample_surface(Vector3.ZERO).is_empty(), "waves", "island")
+	_expect(not waves.sample_surface(Vector3(6, 0, 0)).is_empty(), "waves", "annulus")
+	basin.free()

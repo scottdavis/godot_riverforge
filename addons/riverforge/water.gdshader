@@ -181,8 +181,18 @@ void build_uv_basis(vec3 view_pos, vec3 view_normal, vec2 uv, out vec3 tangent, 
 	bitangent = b * inv_max;
 }
 
+// Wave vector in world XZ, amplitude in metres and physics phase.
+instance uniform vec4 rf_waves = vec4(0.0, 0.0, 0.0, -1.0);
 void vertex() {
-	if (wave_displacement > 1e-5) {
+	if (rf_waves.w >= 0.0) {
+		float pin = i_basin ? COLOR.b : sin(clamp(UV.x, 0.0, 1.0) * PI);
+		mat3 basis = mat3(MODEL_MATRIX);
+		float phase = dot((basis * VERTEX).xz, rf_waves.xy) - rf_waves.w;
+		float amplitude = rf_waves.z * pin;
+		VERTEX += inverse(basis) * vec3(0.0, amplitude * sin(phase), 0.0);
+		vec2 slope = amplitude * cos(phase) * rf_waves.xy;
+		NORMAL = normalize(NORMAL - transpose(basis) * vec3(slope.x, 0.0, slope.y));
+	} else if (wave_displacement > 1e-5) {
 		float bank_pin = i_basin ? COLOR.b : sin(clamp(UV.x, 0.0, 1.0) * PI);
 		vec2 frequency = wave_scale * 1.4 * vec2(1.0, 1.73);
 		if (!i_basin && i_curve_steps > 0.0) {

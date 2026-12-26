@@ -1,5 +1,7 @@
 # Godot Riverforge
 
+[Illustrated setup and field guide](https://scottdavis.github.io/godot_riverforge/) | [Live connections](https://scottdavis.github.io/godot_riverforge/#connections) | [Waterfalls](https://scottdavis.github.io/godot_riverforge/#falls)
+
 A Rust GDExtension for turning Godot 4.8 curves into variable-width river and lava meshes. Press **Space** in the demo to switch between flowing water and molten lava over the same riverbed. Launch with `godot -- --lava` to start with lava.
 
 ## Build and run
@@ -33,7 +35,7 @@ add_child(river)
 
 Each width is the distance from the centerline to one bank, in local units. This example widens from four to six units. The U coordinate crosses the river and V increases downstream. Use `river_material` for automatic shader parameters. An inherited `material_override` takes priority and bypasses these bindings. For a loop set `path.closed = true` or repeat both the first point and its width at the end. Generated meshes rebuild on mount and are excluded from saved scenes.
 
-Author the curve in code or assign a Curve3D resource in the inspector. The node has no Path3D editing gizmo. Keep widths smaller than the local bend radius to prevent the banks overlapping. Increase length divisions to capture narrow width changes. Vertical drops and abrupt reversals are unsupported. Only call the native builder on the main thread.
+Author the curve in code or assign a Curve3D resource in the inspector. The node has no Path3D editing gizmo. Keep widths smaller than the local bend radius to prevent the banks overlapping. Increase length divisions to capture narrow width changes. Use waterfall mode for vertical drops. Avoid abrupt reversals. Only call the native builder on the main thread.
 
 ## Materials and flow maps
 
@@ -71,7 +73,7 @@ Set `inner_radius` to zero for a full pond. Each channel specifies heading in de
 
 ### Connect in the editor
 
-Enable **Riverforge** under Project Settings ? Plugins (enabled in this demo), add a **RiverforgeBasin** and select it in the 3D view.
+Enable **Riverforge** under Project Settings > Plugins (enabled in this demo), add a **RiverforgeBasin** and select it in the 3D view.
 
 - **Add inlet** or **Add outlet** starts placement. Click beyond the bank to set the end. Adjust heading, half-width and length in the inspector. **Reverse** swaps the flow direction. Right-click or Escape cancels placement.
 - For an existing open RiverforgeRiver, choose the visible river in the dropdown and press **Connect river**. Use the same elevation as the basin. Riverforge trims the near end, takes its width and direction, and joins the sampled path to the rim with shared vertices. The basin material covers the entire surface.
@@ -99,6 +101,22 @@ river.impact_mist = 0.65
 The falling sheet replaces the span between the two points, including any intermediate handles. The rest of the path remains a river. The sheet uses flight time to accelerate the streaks, adds foam at the landing and emits soft billboard mist. Set the mist to zero to remove the emitter. This is local spray, not volumetric fog.
 
 The prototype supports one drop per open river, including a vertical drop. Leave the material empty for the bundled water shader. A custom shader stays assigned. To animate it, read flight time fraction, sheet coverage and impact weight from vertex color RGB, and use the uniforms `i_fall_duration` (seconds) and `i_impact_foam`. Clear any baked flow atlas or material override before enabling a drop. Keep drops on a separate river from flat basin connections. Point selections are indices, so recheck them after inserting or deleting control points.
+
+## Wind and buoyancy
+
+Add a `RiverforgeWaves` child to a water ribbon or basin. Set `wind` to the world XZ wind velocity in metres per second. The included water shader replaces its UV swell with the physics-driven wave when the child is present. Wave crests taper to zero at the banks.
+
+```gdscript
+var waves := RiverforgeWaves.new()
+waves.wind = Vector2(8, 0)
+river.add_child(waves)
+# Each physics tick, sample the body position on the surface being drawn.
+var hit := waves.sample_surface(global_position)
+if not hit.is_empty():
+    print(hit.height, hit.normal, hit.velocity)
+```
+
+Sample the basin for a joined river. Height is world Y, the normal follows the displaced triangle, and velocity is the vertical wave motion. The query returns an empty dictionary outside the mesh. Apply your own buoyancy and drag forces. Horizontal current, arbitrary vertex shaders and changes to the collision mesh are outside this API.
 
 ## Tests
 
