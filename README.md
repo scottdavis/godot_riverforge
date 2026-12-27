@@ -6,6 +6,8 @@ Riverforge is a Godot 4.8 addon for creating rivers, lakes, moats and waterfalls
 
 [![River curve and width handles in the Godot editor](docs/media/curve-ui.png)](https://scottdavis.github.io/godot_riverforge/editor.html#curve)
 
+See [Riverforge in Elarath: The Broken World](https://scottdavis.github.io/godot_riverforge/#examples) for examples from [the game](https://elarath.com/).
+
 Riverforge was inspired by [Waterways](https://github.com/Arnklit/Waterways) and its approach to shaping rivers with curves in Godot.
 
 ## Getting started
